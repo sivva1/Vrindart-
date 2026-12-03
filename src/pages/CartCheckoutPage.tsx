@@ -21,6 +21,21 @@ interface SandboxModalState {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
+async function parseApiJson<T>(resp: Response): Promise<T> {
+  const rawText = await resp.text();
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    const snippet = rawText.trim().slice(0, 120);
+    if (resp.status === 404 || snippet.toLowerCase().includes('the page could not be found')) {
+      throw new Error(
+        'Payment API endpoint (/api/create-order) not found on this host. Ensure Vercel /api routes or VITE_API_BASE_URL are deployed.'
+      );
+    }
+    throw new Error(`Payment server returned HTTP ${resp.status}: ${snippet || 'Unexpected response'}`);
+  }
+}
+
 async function loadRazorpayScript(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if ((window as RazorpayWindow).Razorpay) return true;
@@ -148,13 +163,13 @@ export function CartCheckoutPage() {
       },
       body: JSON.stringify(payload),
     });
-    const data = (await resp.json()) as {
+    const data = await parseApiJson<{
       verified?: boolean;
       error?: string;
       razorpayOrderId?: string;
       razorpayPaymentId?: string;
       razorpaySignature?: string;
-    };
+    }>(resp);
 
     if (!resp.ok || !data.verified) {
       throw new Error(data.error || 'Payment signature verification failed.');
@@ -220,7 +235,7 @@ export function CartCheckoutPage() {
         }),
       });
 
-      const orderResp = (await resp.json()) as {
+      const orderResp = await parseApiJson<{
         mode?: 'razorpay' | 'razorpay_test';
         orderId?: string;
         amount?: number;
@@ -229,7 +244,7 @@ export function CartCheckoutPage() {
         previewPaymentId?: string;
         previewSignature?: string;
         error?: string;
-      };
+      }>(resp);
 
       if (!resp.ok || !orderResp.orderId) {
         throw new Error(orderResp.error || 'Unable to initiate payment order.');

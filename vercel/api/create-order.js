@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import {
   applyStrictCors,
   fetchAuthoritativeProduct,
+  isFirestoreCatalogEmpty,
+  SEED_CATALOG_FALLBACK,
   verifyFirebaseRequest,
 } from './_security.js';
 
@@ -24,7 +26,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Cart must contain between 1 and 25 items.' });
   }
 
+  let emptyCatalogChecked = null;
   let subtotal = 0;
+
   try {
     for (const item of items) {
       const productId = typeof item?.productId === 'string' ? item.productId.trim() : '';
@@ -36,10 +40,19 @@ export default async function handler(req, res) {
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
         return res.status(400).json({ error: 'Invalid item quantity.' });
       }
-      const catalogItem = await fetchAuthoritativeProduct(productId);
+
+      let catalogItem = await fetchAuthoritativeProduct(productId);
       if (!catalogItem) {
-        return res.status(400).json({ error: `Product "${title}" is not published in Firestore.` });
+        if (emptyCatalogChecked === null) {
+          emptyCatalogChecked = await isFirestoreCatalogEmpty();
+        }
+        if (emptyCatalogChecked && SEED_CATALOG_FALLBACK[productId]) {
+          catalogItem = SEED_CATALOG_FALLBACK[productId];
+        } else {
+          return res.status(400).json({ error: `Product "${title}" is not published in Firestore.` });
+        }
       }
+
       if (catalogItem.stock <= 0 || qty > catalogItem.stock) {
         return res.status(400).json({ error: `"${title}" is out of stock or exceeds available units.` });
       }

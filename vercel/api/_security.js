@@ -4,6 +4,17 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'ageless-keyword-
 const FIREBASE_DATABASE_ID =
   process.env.FIREBASE_DATABASE_ID || 'ai-studio-203e84fb-1a9f-4757-9e79-51a55c3a5d7e';
 
+export const SEED_CATALOG_FALLBACK = {
+  'white-cement-ganesh-lakshmi-set': { price: 1299, stock: 24 },
+  'white-cement-baby-ganesha-idol': { price: 699, stock: 30 },
+  'raw-white-cement-lakshmi-idol': { price: 549, stock: 18 },
+  'white-cement-mother-calf-elephants': { price: 1499, stock: 12 },
+  'white-cement-royal-elephant-zari': { price: 899, stock: 15 },
+  'festive-altar-ganesh-lakshmi-trio': { price: 1399, stock: 10 },
+  'padma-hammered-brass-urli': { price: 16500, stock: 9 },
+  'kamal-sarovar-pichwai-edition': { price: 42000, stock: 4 },
+};
+
 const ALLOWED_ORIGINS = new Set([
   'https://vrindart.in',
   'https://www.vrindart.in',
@@ -20,9 +31,22 @@ let certCache = null;
 
 export function applyStrictCors(req, res, methods = 'POST, OPTIONS') {
   const origin = req.headers.origin;
+  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim();
+
   if (origin) {
     const normalized = origin.replace(/\/+$/, '');
-    if (!ALLOWED_ORIGINS.has(normalized)) {
+    let originHost = '';
+    try {
+      originHost = new URL(normalized).host;
+    } catch {
+      originHost = '';
+    }
+    const isSameHost = Boolean(hostHeader && originHost === hostHeader);
+
+    if (!ALLOWED_ORIGINS.has(normalized) && !isSameHost) {
       res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
       return false;
     }
@@ -143,4 +167,14 @@ export async function fetchAuthoritativeProduct(productId) {
     throw new Error('Invalid product pricing metadata.');
   }
   return { price: Math.round(price), stock };
+}
+
+export async function isFirestoreCatalogEmpty() {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/products?pageSize=1`;
+  const resp = await fetch(url);
+  if (!resp.ok) return false;
+  const data = await resp.json();
+  return !Array.isArray(data.documents) || data.documents.length === 0;
 }
