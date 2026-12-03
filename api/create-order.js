@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   applyStrictCors,
   fetchAuthoritativeProduct,
+  getRazorpayCredentials,
   isFirestoreCatalogEmpty,
   SEED_CATALOG_FALLBACK,
   verifyFirebaseRequest,
@@ -15,8 +16,7 @@ export default async function handler(req, res) {
   const authUser = await verifyFirebaseRequest(req, res);
   if (!authUser) return;
 
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const { keyId, keySecret } = getRazorpayCredentials();
   if (!keyId || !keySecret) {
     return res.status(500).json({ error: 'Razorpay environment variables are not configured.' });
   }

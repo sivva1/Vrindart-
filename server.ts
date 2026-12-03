@@ -343,9 +343,11 @@ async function createServer(): Promise<void> {
 
   app.use('/api', applyStrictCors);
 
+  const cleanEnv = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '');
+
   app.get('/api/config', (_req: Request, res: Response) => {
-    const keyId = process.env.RAZORPAY_KEY_ID || null;
-    const hasSecret = Boolean(process.env.RAZORPAY_KEY_SECRET);
+    const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID) || null;
+    const hasSecret = Boolean(cleanEnv(process.env.RAZORPAY_KEY_SECRET));
     res.json({
       brandDomain: 'vrindart.in',
       atelierLocation: 'Muzaffarnagar, Uttar Pradesh',
@@ -364,8 +366,8 @@ async function createServer(): Promise<void> {
       const amountPaise = Math.round(total * 100);
       const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
-      const keyId = process.env.RAZORPAY_KEY_ID;
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+      const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
 
       if (keyId && keySecret) {
         const authString = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
@@ -451,8 +453,8 @@ async function createServer(): Promise<void> {
         return;
       }
 
-      const keyId = process.env.RAZORPAY_KEY_ID;
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+      const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
       const liveConfigured = Boolean(keyId && keySecret);
 
       if (liveConfigured && body.mode === 'razorpay_test') {

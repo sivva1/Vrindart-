@@ -178,3 +178,10 @@ export async function isFirestoreCatalogEmpty() {
   const data = await resp.json();
   return !Array.isArray(data.documents) || data.documents.length === 0;
 }
+
+export function getRazorpayCredentials() {
+  const clean = (val) => (typeof val === 'string' ? val.trim().replace(/^["']|["']$/g, '') : '');
+  const keyId = clean(process.env.RAZORPAY_KEY_ID);
+  const keySecret = clean(process.env.RAZORPAY_KEY_SECRET);
+  return { keyId, keySecret };
+}

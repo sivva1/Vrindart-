@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { applyStrictCors, verifyFirebaseRequest } from './_security.js';
+import { applyStrictCors, getRazorpayCredentials, verifyFirebaseRequest } from './_security.js';
 
 export default async function handler(req, res) {
   if (!applyStrictCors(req, res, 'POST, OPTIONS')) return;
@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   const authUser = await verifyFirebaseRequest(req, res);
   if (!authUser) return;
 
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const { keySecret } = getRazorpayCredentials();
   if (!keySecret) {
     return res.status(500).json({ error: 'RAZORPAY_KEY_SECRET is not configured.' });
   }
