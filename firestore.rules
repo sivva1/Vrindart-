@@ -39,7 +39,7 @@ service cloud.firestore {
     }
 
     function isAdminEmail() {
-      return isVerifiedUser() && request.auth.token.email == 'shivasainy47@gmail.com';
+      return isVerifiedUser() && request.auth.token.email in ['shivasainy47@gmail.com', 'vrindart7@gmail.com'];
     }
 
     function isAdmin() {
@@ -59,7 +59,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'title', 'subtitle', 'category', 'price', 'stock',
         'description', 'dimensions', 'care', 'imageUrl',
-        'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
+        'galleryImages', 'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
       ]) &&
       data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
       data.subtitle is string && data.subtitle.size() <= 180 &&
@@ -70,6 +70,15 @@ service cloud.firestore {
       data.dimensions is string && data.dimensions.size() >= 2 && data.dimensions.size() <= 200 &&
       data.care is string && data.care.size() >= 2 && data.care.size() <= 500 &&
       data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1000 &&
+      (!('galleryImages' in data) || (
+        data.galleryImages is list &&
+        data.galleryImages.size() <= 8 &&
+        (data.galleryImages.size() == 0 || (
+          data.galleryImages[0] is string &&
+          data.galleryImages[0].size() >= 1 &&
+          data.galleryImages[0].size() <= 1000
+        ))
+      )) &&
       data.artisanOrigin is string && data.artisanOrigin.size() >= 2 && data.artisanOrigin.size() <= 120 &&
       data.featured is bool &&
       data.createdAt is timestamp &&
@@ -164,7 +173,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'subtitle', 'category', 'price', 'stock',
           'description', 'dimensions', 'care', 'imageUrl',
-          'artisanOrigin', 'featured', 'updatedAt'
+          'galleryImages', 'artisanOrigin', 'featured', 'updatedAt'
         ]);
 
       allow delete: if isAdmin() && isValidId(productId);

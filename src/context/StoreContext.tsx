@@ -23,11 +23,11 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
-  ADMIN_EMAIL,
   auth,
   db,
   googleProvider,
   handleFirestoreError,
+  isAuthorizedAdminEmail,
   OperationType,
 } from '../lib/firebase';
 import { SEED_PRODUCTS } from '../data/seedCatalog';
@@ -93,6 +93,7 @@ export interface ProductInput {
   dimensions: string;
   care: string;
   imageUrl: string;
+  galleryImages?: string[];
   artisanOrigin: string;
   featured: boolean;
 }
@@ -129,6 +130,7 @@ interface StoreContextValue {
   seedCatalogToFirestore: () => Promise<void>;
   createProduct: (input: ProductInput) => Promise<void>;
   updateProduct: (productId: string, input: ProductInput) => Promise<void>;
+  toggleProductStock: (product: Product, nextStock: number) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   updateOrderStatus: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
 }
@@ -268,7 +270,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const isAdmin = Boolean(
-    user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+    user && user.emailVerified && isAuthorizedAdminEmail(user.email)
   );
 
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.qty, 0), [cart]);
@@ -419,10 +421,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sanitizeProductPayload = (input: ProductInput) => {
-    const safeUrl = sanitizeImageUrl(input.imageUrl);
-    if (!safeUrl) {
+    const rawGallery = Array.isArray(input.galleryImages) ? input.galleryImages : [];
+    const cleanedGallery: string[] = [];
+    for (const rawUrl of rawGallery) {
+      const safe = sanitizeImageUrl(rawUrl).slice(0, 1000);
+      if (safe && !cleanedGallery.includes(safe)) {
+        cleanedGallery.push(safe);
+      }
+      if (cleanedGallery.length >= 8) break;
+    }
+
+    const safePrimary = sanitizeImageUrl(input.imageUrl).slice(0, 1000) || cleanedGallery[0] || '';
+    if (!safePrimary) {
       throw new Error('Please provide a valid HTTP(S) or studio asset image URL.');
     }
+
+    const finalGallery = [
+      safePrimary,
+      ...cleanedGallery.filter((url) => url !== safePrimary),
+    ].slice(0, 8);
+
     return {
       title: input.title.trim().slice(0, 140),
       subtitle: input.subtitle.trim().slice(0, 180),
@@ -432,7 +450,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       description: input.description.trim().slice(0, 2000),
       dimensions: input.dimensions.trim().slice(0, 200),
       care: input.care.trim().slice(0, 500),
-      imageUrl: safeUrl.slice(0, 1000),
+      imageUrl: safePrimary,
+      galleryImages: finalGallery,
       artisanOrigin: input.artisanOrigin.trim().slice(0, 120),
       featured: Boolean(input.featured),
     };
@@ -447,6 +466,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const batch = writeBatch(db);
       for (const item of SEED_PRODUCTS) {
         const ref = doc(db, 'products', item.id);
+        const gallery =
+          item.galleryImages && item.galleryImages.length > 0
+            ? item.galleryImages.slice(0, 8)
+            : [item.imageUrl];
         batch.set(ref, {
           title: item.title,
           subtitle: item.subtitle,
@@ -457,6 +480,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           dimensions: item.dimensions,
           care: item.care,
           imageUrl: item.imageUrl,
+          galleryImages: gallery,
           artisanOrigin: item.artisanOrigin,
           featured: item.featured,
           createdAt: serverTimestamp(),
@@ -501,6 +525,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         });
         showToast(`Updated "${clean.title}".`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  const toggleProductStock = useCallback(
+    async (product: Product, nextStock: number) => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      const cleanStock = Math.max(0, Math.min(100000, Math.round(nextStock)));
+      const path = `products/${product.id}`;
+      try {
+        await updateDoc(doc(db, 'products', product.id), {
+          stock: cleanStock,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          cleanStock === 0
+            ? `"${product.title}" marked as Out of Stock.`
+            : `"${product.title}" restocked (${cleanStock} units).`,
+          cleanStock === 0 ? 'info' : 'success'
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
@@ -571,6 +618,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     seedCatalogToFirestore,
     createProduct,
     updateProduct,
+    toggleProductStock,
     deleteProduct,
     updateOrderStatus,
   };

@@ -25,6 +25,12 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          const indexHtml = path.resolve(distDir, 'index.html');
+          if (fs.existsSync(indexHtml)) {
+            for (const pageFile of ['404.html', 'shop.html', 'product.html', 'cart.html', 'auth.html', 'admin.html']) {
+              fs.copyFileSync(indexHtml, path.resolve(distDir, pageFile));
+            }
+          }
         },
       },
     ],

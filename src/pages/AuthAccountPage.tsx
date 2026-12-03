@@ -133,8 +133,8 @@ export function AuthAccountPage() {
                 Access Your Provenance & Order Sanctuary
               </h1>
               <p className="mt-4 text-sm text-[#D5CFC4] leading-relaxed">
-                Track Jaipur atelier crating updates, retrieve Razorpay payment certificates, and
-                store preferred delivery addresses.
+                Track Muzaffarnagar, Uttar Pradesh studio packing updates, retrieve Razorpay payment
+                receipts, and store preferred delivery addresses.
               </p>
             </div>
             <p className="text-xs text-[#A9A398] mt-10">

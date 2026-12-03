@@ -45,15 +45,15 @@ export function HomePage() {
             <div className="lg:col-span-5 flex flex-col justify-between py-2 lg:py-6">
               <div>
                 <p className="text-xs font-medium tracking-[0.2em] uppercase text-[#8E6F36] mb-5">
-                  Vrindart Studio · White Cement & Sacred Art
+                  Vrindart Studio · Muzaffarnagar, Uttar Pradesh
                 </p>
                 <h1 className="font-serif text-4xl sm:text-5xl xl:text-[56px] font-medium text-[#1C1A17] leading-[1.08] tracking-tight text-balance">
                   Sacred Form, Shaped in White Cement
                 </h1>
                 <p className="mt-6 text-base text-[#5C574F] leading-relaxed max-w-md">
                   Hand-cast pure white cement idols, raw matte sculptures, and gold-accented
-                  elephant decor—individually hand-painted in small studio batches and packed in
-                  cushioned boxes.
+                  elephant decor—crafted in Muzaffarnagar, Uttar Pradesh in small studio batches and
+                  packed in cushioned boxes.
                 </p>
               </div>
 
@@ -195,17 +195,18 @@ export function HomePage() {
                   className="w-12 h-12 object-cover border border-[#C5A059]/40 bg-[#FAF7F2]"
                 />
                 <p className="text-xs font-medium tracking-[0.2em] uppercase text-[#C5A059]">
-                  The Vrindart Workshop
+                  Muzaffarnagar, Uttar Pradesh Workshop
                 </p>
               </div>
               <h2 className="font-serif text-3xl sm:text-4xl font-medium leading-tight text-balance">
                 Poured in Small Batches, Hand-Painted & Packed with Care
               </h2>
               <p className="text-sm sm:text-base text-[#D5CFC4] leading-relaxed">
-                Every white cement idol begins in precision silicone molds using high-strength white
-                cement, cured naturally for crisp facial expressions, and hand-painted stroke by
-                stroke. Each pair ships inside a custom 10 × 8 × 6 cm divided corrugated box with
-                individual bubble cushioning to protect every crown and lotus petal in transit.
+                From our studio in Muzaffarnagar, Uttar Pradesh, every white cement idol begins in
+                precision silicone molds using high-strength white cement, cures naturally for crisp
+                facial expressions, and is hand-painted stroke by stroke. Each pair ships inside a
+                custom 10 × 8 × 6 cm divided box with bubble cushioning to protect every crown and
+                lotus petal in transit.
               </p>
 
               <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-white/12">

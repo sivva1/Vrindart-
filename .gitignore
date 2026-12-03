@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.vercel/
+.firebase/
+*.pem
+*.key
+*service-account*
+*adminsdk*
+DRAFT_firestore.rules

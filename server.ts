@@ -31,6 +31,17 @@ const firebaseConfig = loadFirebaseConfig();
 const PORT = Number(process.env.PORT || 3000);
 const SANDBOX_SIGNING_SECRET = crypto.randomBytes(32).toString('hex');
 
+const SEED_CATALOG_FALLBACK: Record<string, { price: number; stock: number }> = {
+  'white-cement-ganesh-lakshmi-set': { price: 1299, stock: 24 },
+  'white-cement-baby-ganesha-idol': { price: 699, stock: 30 },
+  'raw-white-cement-lakshmi-idol': { price: 549, stock: 18 },
+  'white-cement-mother-calf-elephants': { price: 1499, stock: 12 },
+  'white-cement-royal-elephant-zari': { price: 899, stock: 15 },
+  'festive-altar-ganesh-lakshmi-trio': { price: 1399, stock: 10 },
+  'padma-hammered-brass-urli': { price: 16500, stock: 9 },
+  'kamal-sarovar-pichwai-edition': { price: 42000, stock: 4 },
+};
+
 interface CachedCerts {
   certs: Record<string, string>;
   expiresAt: number;
@@ -216,12 +227,64 @@ interface CartItemPayload {
   price: number;
 }
 
-function computeVerifiedTotalINR(items: unknown): { items: CartItemPayload[]; subtotal: number; shipping: number; total: number } {
+function readFirestoreNumber(field: { integerValue?: string; doubleValue?: number } | undefined): number {
+  if (!field) return NaN;
+  if (typeof field.doubleValue === 'number') return field.doubleValue;
+  if (typeof field.integerValue === 'string') return Number(field.integerValue);
+  return NaN;
+}
+
+async function fetchAuthoritativeProduct(productId: string): Promise<{ price: number; stock: number } | null> {
+  if (!firebaseConfig?.projectId) return null;
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents/products/${encodeURIComponent(productId)}`;
+
+  const resp = await fetch(docUrl);
+  if (resp.status === 404) {
+    return null;
+  }
+  if (!resp.ok) {
+    throw new Error('Unable to verify product pricing from catalog.');
+  }
+  const docData = (await resp.json()) as {
+    fields?: {
+      price?: { integerValue?: string; doubleValue?: number };
+      stock?: { integerValue?: string; doubleValue?: number };
+    };
+  };
+  const price = readFirestoreNumber(docData.fields?.price);
+  const stock = readFirestoreNumber(docData.fields?.stock);
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
+    throw new Error('Catalog product metadata is invalid.');
+  }
+  return { price, stock };
+}
+
+async function isFirestoreCatalogEmpty(): Promise<boolean> {
+  if (!firebaseConfig?.projectId) return true;
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const listUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents/products?pageSize=1`;
+  const resp = await fetch(listUrl);
+  if (!resp.ok) return false;
+  const data = (await resp.json()) as { documents?: unknown[] };
+  return !Array.isArray(data.documents) || data.documents.length === 0;
+}
+
+async function computeVerifiedTotalINR(
+  items: unknown
+): Promise<{ items: CartItemPayload[]; subtotal: number; shipping: number; total: number }> {
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
     throw new Error('Cart must contain between 1 and 25 items.');
   }
 
-  const sanitized: CartItemPayload[] = items.map((item) => {
+  let emptyCatalogChecked: boolean | null = null;
+
+  const sanitized: CartItemPayload[] = [];
+  for (const item of items) {
     if (!item || typeof item !== 'object') {
       throw new Error('Invalid cart item entry.');
     }
@@ -229,7 +292,6 @@ function computeVerifiedTotalINR(items: unknown): { items: CartItemPayload[]; su
     const productId = typeof raw.productId === 'string' ? raw.productId.trim() : '';
     const title = typeof raw.title === 'string' ? raw.title.trim() : '';
     const qty = Number(raw.qty);
-    const price = Number(raw.price);
 
     if (!productId || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
       throw new Error('Invalid product identifier.');
@@ -240,11 +302,33 @@ function computeVerifiedTotalINR(items: unknown): { items: CartItemPayload[]; su
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
       throw new Error('Item quantity must be between 1 and 99.');
     }
-    if (!Number.isFinite(price) || price <= 0 || price > 50000000) {
-      throw new Error('Invalid item price.');
+
+    let authoritative = await fetchAuthoritativeProduct(productId);
+    if (!authoritative) {
+      if (emptyCatalogChecked === null) {
+        emptyCatalogChecked = await isFirestoreCatalogEmpty();
+      }
+      if (emptyCatalogChecked && SEED_CATALOG_FALLBACK[productId]) {
+        authoritative = SEED_CATALOG_FALLBACK[productId];
+      } else {
+        throw new Error(`Product "${title}" is no longer available in the catalog.`);
+      }
     }
-    return { productId, title, qty, price };
-  });
+
+    if (authoritative.stock <= 0) {
+      throw new Error(`"${title}" is currently out of stock.`);
+    }
+    if (qty > authoritative.stock) {
+      throw new Error(`Only ${authoritative.stock} unit(s) of "${title}" are currently in stock.`);
+    }
+
+    sanitized.push({
+      productId,
+      title,
+      qty,
+      price: Math.round(authoritative.price),
+    });
+  }
 
   const subtotal = sanitized.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
   const shipping = 0;
@@ -264,7 +348,9 @@ async function createServer(): Promise<void> {
     const hasSecret = Boolean(process.env.RAZORPAY_KEY_SECRET);
     res.json({
       brandDomain: 'vrindart.in',
+      atelierLocation: 'Muzaffarnagar, Uttar Pradesh',
       razorpayConfigured: Boolean(keyId && hasSecret),
+      razorpayMode: keyId?.startsWith('rzp_live_') ? 'live' : keyId ? 'test' : 'sandbox',
       razorpayKeyId: keyId,
       currency: 'INR',
       freeShippingThresholdINR: 0,
@@ -274,7 +360,7 @@ async function createServer(): Promise<void> {
   app.post('/api/create-order', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { items } = req.body as { items?: unknown };
-      const { subtotal, shipping, total } = computeVerifiedTotalINR(items);
+      const { subtotal, shipping, total } = await computeVerifiedTotalINR(items);
       const amountPaise = Math.round(total * 100);
       const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -296,6 +382,7 @@ async function createServer(): Promise<void> {
             notes: {
               uid: req.authUser?.uid || '',
               store: 'vrindart.in',
+              origin: 'Muzaffarnagar, Uttar Pradesh',
             },
           }),
         });
@@ -364,8 +451,16 @@ async function createServer(): Promise<void> {
         return;
       }
 
+      const keyId = process.env.RAZORPAY_KEY_ID;
       const keySecret = process.env.RAZORPAY_KEY_SECRET;
-      const secretToUse = keySecret && body.mode !== 'razorpay_test' ? keySecret : SANDBOX_SIGNING_SECRET;
+      const liveConfigured = Boolean(keyId && keySecret);
+
+      if (liveConfigured && body.mode === 'razorpay_test') {
+        res.status(400).json({ verified: false, error: 'Live Razorpay verification is enforced.' });
+        return;
+      }
+
+      const secretToUse = liveConfigured ? (keySecret as string) : SANDBOX_SIGNING_SECRET;
 
       const expectedSignature = crypto
         .createHmac('sha256', secretToUse)

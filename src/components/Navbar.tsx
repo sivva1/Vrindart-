@@ -206,7 +206,7 @@ export function Navbar() {
                 )}
               </nav>
             </div>
-            <p className="text-xs text-[#6B655C]">Jaipur Atelier · vrindart.in</p>
+            <p className="text-xs text-[#6B655C]">Muzaffarnagar, UP Atelier · vrindart.in</p>
           </div>
         </div>
       )}

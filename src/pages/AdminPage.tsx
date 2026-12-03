@@ -32,7 +32,8 @@ const EMPTY_FORM: ProductInput = {
   dimensions: '8.5 cm height × 6 cm width · Packed in 10 × 8 × 6 cm box',
   care: 'Dust gently with a dry soft cloth. Avoid prolonged water immersion.',
   imageUrl: '/assets/aistudio/slight-right-shift__1__cad184a2.jpg',
-  artisanOrigin: 'Vrindart White Cement Studio',
+  galleryImages: ['/assets/aistudio/slight-right-shift__1__cad184a2.jpg'],
+  artisanOrigin: 'Vrindart Studio · Muzaffarnagar, UP',
   featured: true,
 };
 
@@ -58,6 +59,7 @@ export function AdminPage() {
     seedCatalogToFirestore,
     createProduct,
     updateProduct,
+    toggleProductStock,
     deleteProduct,
     updateOrderStatus,
     showToast,
@@ -70,6 +72,7 @@ export function AdminPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductInput>(EMPTY_FORM);
+  const [slideUrlInput, setSlideUrlInput] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
@@ -155,15 +158,20 @@ export function AdminPage() {
   const openAddModal = () => {
     setEditingProductId(null);
     setForm(EMPTY_FORM);
+    setSlideUrlInput('');
     setModalOpen(true);
   };
 
   const openEditModal = (product: Product) => {
     if (product.isLocalSeed) {
-      showToast('Publish the curated catalog to Firestore first before editing items.', 'info');
+      showToast('Click "Publish Seed Catalog" first to edit or mark items Out of Stock.', 'info');
       return;
     }
     setEditingProductId(product.id);
+    const existingGallery =
+      product.galleryImages && product.galleryImages.length > 0
+        ? product.galleryImages
+        : [product.imageUrl];
     setForm({
       title: product.title,
       subtitle: product.subtitle,
@@ -174,10 +182,36 @@ export function AdminPage() {
       dimensions: product.dimensions,
       care: product.care,
       imageUrl: product.imageUrl,
+      galleryImages: existingGallery,
       artisanOrigin: product.artisanOrigin,
       featured: product.featured,
     });
+    setSlideUrlInput('');
     setModalOpen(true);
+  };
+
+  const addSlideUrlToForm = (rawUrl: string) => {
+    const clean = sanitizeImageUrl(rawUrl);
+    if (!clean) {
+      showToast('Enter a valid HTTPS image URL or studio asset path.', 'error');
+      return;
+    }
+    setForm((prev) => {
+      const current = Array.isArray(prev.galleryImages) ? prev.galleryImages : [];
+      if (current.includes(clean)) {
+        return { ...prev, imageUrl: prev.imageUrl || clean };
+      }
+      if (current.length >= 8) {
+        showToast('Maximum 8 slide images allowed per product.', 'info');
+        return prev;
+      }
+      return {
+        ...prev,
+        imageUrl: prev.imageUrl || clean,
+        galleryImages: [...current, clean],
+      };
+    });
+    setSlideUrlInput('');
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -240,7 +274,7 @@ export function AdminPage() {
           {!catalogIsLive && (
             <div className="pt-4 border-t border-white/12 space-y-3">
               <p className="text-xs text-[#D5CFC4] leading-relaxed">
-                Firestore catalog is currently empty. Publish the 6 curated exhibition pieces to
+                Firestore catalog is currently empty. Publish the curated studio collection to
                 enable live editing.
               </p>
               <button
@@ -298,14 +332,26 @@ export function AdminPage() {
                       : 'Displaying exhibition preview until published'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#C5A059]" />
-                  <span>Add New Piece</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {!catalogIsLive && (
+                    <button
+                      type="button"
+                      onClick={seedCatalogToFirestore}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#C5A059] bg-[#FAF7F2] text-[#0D261F] text-xs font-semibold hover:bg-[#F2ECE1] transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#C5A059]" />
+                      <span>Publish Seed Catalog</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#C5A059]" />
+                    <span>Add New Piece</span>
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -347,10 +393,28 @@ export function AdminPage() {
                           {formatINR(product.price)}
                         </td>
                         <td className="py-3.5 px-4 text-xs tabular-nums whitespace-nowrap">
-                          {product.stock} units
+                          {product.stock <= 0 ? (
+                            <span className="text-[#8C2F2F] font-medium">Out of Stock</span>
+                          ) : (
+                            <span>{product.stock} units</span>
+                          )}
                         </td>
                         <td className="py-3.5 px-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={Boolean(product.isLocalSeed)}
+                              onClick={() =>
+                                toggleProductStock(product, product.stock > 0 ? 0 : 10)
+                              }
+                              className={`px-2.5 py-1.5 text-[11px] font-medium border transition-colors disabled:opacity-40 ${
+                                product.stock > 0
+                                  ? 'border-black/12 text-[#47423B] hover:border-[#8C2F2F] hover:text-[#8C2F2F]'
+                                  : 'border-[#0D261F] bg-[#0D261F] text-[#FAF7F2] hover:bg-[#163B30]'
+                              }`}
+                            >
+                              {product.stock > 0 ? 'Mark Out of Stock' : 'Restock (10)'}
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditModal(product)}
@@ -571,43 +635,132 @@ export function AdminPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#47423B] mb-1">
-                Image URL (HTTPS or studio asset path)
-              </label>
-              <div className="flex gap-3 items-center">
-                <input
-                  type="text"
-                  required
-                  maxLength={1000}
-                  value={form.imageUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                  className="flex-1 px-3 py-2 bg-white border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
-                />
-                {previewUrl && (
-                  <img
-                    src={previewUrl}
-                    alt="Live preview"
-                    referrerPolicy="no-referrer"
-                    className="w-12 h-12 object-cover border border-black/10 bg-[#F2ECE1] shrink-0"
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1">
+                  Primary Image URL (HTTPS or studio asset path)
+                </label>
+                <div className="flex gap-3 items-center">
+                  <input
+                    type="text"
+                    required
+                    maxLength={1000}
+                    value={form.imageUrl}
+                    onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                    className="flex-1 px-3 py-2 bg-white border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
                   />
-                )}
+                  {previewUrl && (
+                    <img
+                      src={previewUrl}
+                      alt="Live preview"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 object-cover border border-black/10 bg-[#F2ECE1] shrink-0"
+                    />
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {STUDIO_UPLOADED_IMAGES.map((preset) => {
+                    const inGallery = (form.galleryImages || []).includes(preset.url);
+                    return (
+                      <button
+                        key={preset.url}
+                        type="button"
+                        onClick={() => addSlideUrlToForm(preset.url)}
+                        className={`px-2.5 py-1 text-[11px] border transition-colors ${
+                          form.imageUrl === preset.url || inGallery
+                            ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
+                            : 'bg-white text-[#47423B] border-black/12 hover:border-[#0D261F]'
+                        }`}
+                      >
+                        + {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {STUDIO_UPLOADED_IMAGES.map((preset) => (
+
+              <div className="pt-2 border-t border-black/8 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-[#47423B]">
+                    Multi-Image Slide Gallery ({(form.galleryImages || []).length}/8 slides)
+                  </label>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={slideUrlInput}
+                    onChange={(e) => setSlideUrlInput(e.target.value)}
+                    placeholder="Paste extra photo URL (https://...) and click Add Slide"
+                    className="flex-1 px-3 py-2 bg-white border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+                  />
                   <button
-                    key={preset.url}
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, imageUrl: preset.url }))}
-                    className={`px-2.5 py-1 text-[11px] border transition-colors ${
-                      form.imageUrl === preset.url
-                        ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
-                        : 'bg-white text-[#47423B] border-black/12 hover:border-[#0D261F]'
-                    }`}
+                    onClick={() => addSlideUrlToForm(slideUrlInput)}
+                    className="px-3.5 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] whitespace-nowrap shrink-0"
                   >
-                    {preset.label}
+                    + Add Slide
                   </button>
-                ))}
+                </div>
+
+                {(form.galleryImages || []).length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    {(form.galleryImages || []).map((slideUrl, idx) => {
+                      const safeSlide = sanitizeImageUrl(slideUrl);
+                      const isPrimary = form.imageUrl === slideUrl;
+                      return (
+                        <div
+                          key={`${slideUrl}-${idx}`}
+                          className={`bg-white border p-1.5 space-y-1.5 ${
+                            isPrimary ? 'border-[#0D261F] ring-1 ring-[#0D261F]' : 'border-black/12'
+                          }`}
+                        >
+                          <div className="relative aspect-[4/3] bg-[#F2ECE1] overflow-hidden">
+                            {safeSlide && (
+                              <img
+                                src={safeSlide}
+                                alt={`Slide ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Remove slide ${idx + 1}`}
+                              onClick={() =>
+                                setForm((f) => {
+                                  const next = (f.galleryImages || []).filter((_, i) => i !== idx);
+                                  return {
+                                    ...f,
+                                    galleryImages: next,
+                                    imageUrl: f.imageUrl === slideUrl ? next[0] || '' : f.imageUrl,
+                                  };
+                                })
+                              }
+                              className="absolute top-1 right-1 p-1 bg-[#1C1A17]/80 text-white hover:bg-[#8C2F2F]"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span className="text-[#5C574F] font-medium">Slide {idx + 1}</span>
+                            {isPrimary ? (
+                              <span className="text-[#0D261F] font-semibold">Primary</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setForm((f) => ({ ...f, imageUrl: slideUrl }))}
+                                className="text-[#8E6F36] hover:underline"
+                              >
+                                Set Primary
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 

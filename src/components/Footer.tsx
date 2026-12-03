@@ -74,8 +74,15 @@ export function Footer() {
               Atelier & Patron Care
             </h3>
             <div className="space-y-2 text-sm text-[#D5CFC4]">
-              <p>Johari Bazaar Atelier, Jaipur · New Delhi Gallery</p>
-              <p>concierge@vrindart.in</p>
+              <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh</p>
+              <p>
+                <a
+                  href="mailto:vrindart7@gmail.com"
+                  className="hover:text-white underline underline-offset-4 decoration-[#C5A059]/60 transition-colors"
+                >
+                  vrindart7@gmail.com
+                </a>
+              </p>
               <div className="pt-2 flex items-center gap-5">
                 <button
                   type="button"

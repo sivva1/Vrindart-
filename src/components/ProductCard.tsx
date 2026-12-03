@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Sparkles } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../lib/format';
 import type { Product } from '../types';
@@ -7,6 +7,14 @@ import type { Product } from '../types';
 export function ProductCard({ product }: { product: Product }) {
   const { navigate, addToCart } = useStore();
   const [imgError, setImgError] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  const gallery =
+    product.galleryImages && product.galleryImages.length > 0
+      ? product.galleryImages
+      : [product.imageUrl];
+  const safeIndex = Math.min(slideIndex, Math.max(0, gallery.length - 1));
+  const outOfStock = product.stock <= 0;
 
   return (
     <article className="group flex flex-col bg-white border border-black/6 transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(13,38,31,0.28)]">
@@ -22,14 +30,26 @@ export function ProductCard({ product }: { product: Product }) {
         }}
         className="relative aspect-[4/3] w-full overflow-hidden bg-[#F2ECE1] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0D261F]"
       >
-        {!imgError && product.imageUrl ? (
-          <img
-            src={product.imageUrl}
-            alt={product.title}
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="h-full w-full object-cover transition-transform duration-700 ease-luxury group-hover:scale-[1.04]"
-          />
+        {!imgError && gallery[0] ? (
+          <div
+            className="flex h-full w-full transition-transform duration-500 ease-luxury"
+            style={{ transform: `translateX(-${safeIndex * 100}%)` }}
+          >
+            {gallery.map((imgUrl, idx) => (
+              <img
+                key={`${imgUrl}-${idx}`}
+                src={imgUrl}
+                alt={`${product.title} view ${idx + 1}`}
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (idx === 0) setImgError(true);
+                }}
+                className={`h-full w-full shrink-0 object-cover transition-transform duration-700 ease-luxury group-hover:scale-[1.03] ${
+                  outOfStock ? 'opacity-70 grayscale-[20%]' : ''
+                }`}
+              />
+            ))}
+          </div>
         ) : (
           <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#F2ECE1] to-[#E6DEC9] text-[#5C574F]">
             <Sparkles className="w-6 h-6 text-[#C5A059] mb-2" />
@@ -37,18 +57,67 @@ export function ProductCard({ product }: { product: Product }) {
           </div>
         )}
 
-        <div className="absolute inset-x-3 bottom-3 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 ease-luxury hidden sm:flex justify-end">
+        {outOfStock && (
+          <div className="absolute top-3 left-3 px-2.5 py-1 bg-[#1C1A17]/90 text-[#FAF7F2] text-[11px] font-medium tracking-wider uppercase">
+            Out of Stock
+          </div>
+        )}
+
+        {gallery.length > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label="Previous slide"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSlideIndex((prev) => (prev === 0 ? gallery.length - 1 : prev - 1));
+              }}
+              className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 bg-[#FAF7F2]/90 text-[#1C1A17] opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white shadow-sm"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next slide"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSlideIndex((prev) => (prev + 1) % gallery.length);
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-[#FAF7F2]/90 text-[#1C1A17] opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white shadow-sm"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <div className="absolute bottom-3 left-3 flex items-center gap-1.5 bg-[#1C1A17]/55 px-2 py-1">
+              {gallery.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSlideIndex(idx);
+                  }}
+                  className={`h-1.5 transition-all ${
+                    safeIndex === idx ? 'w-4 bg-[#C5A059]' : 'w-1.5 bg-white/70'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="absolute right-3 bottom-3 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 ease-luxury hidden sm:flex justify-end">
           <button
             type="button"
-            disabled={product.stock <= 0}
+            disabled={outOfStock}
             onClick={(e) => {
               e.stopPropagation();
               addToCart(product, 1, true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium tracking-wide hover:bg-[#163B30] disabled:bg-black/40 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium tracking-wide hover:bg-[#163B30] disabled:bg-[#1C1A17]/70 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 text-[#C5A059]" />
-            {product.stock > 0 ? 'Add to Bag' : 'Sold Out'}
+            {!outOfStock && <Plus className="w-3.5 h-3.5 text-[#C5A059]" />}
+            {outOfStock ? 'Out of Stock' : 'Add to Bag'}
           </button>
         </div>
       </div>
@@ -58,7 +127,7 @@ export function ProductCard({ product }: { product: Product }) {
           <div className="flex items-center gap-2 text-xs text-[#6B655C] mb-1.5">
             <span>{product.category}</span>
             <span aria-hidden="true">·</span>
-            <span>{product.artisanOrigin}</span>
+            <span className="truncate">{product.artisanOrigin}</span>
           </div>
           <h3
             onClick={() => navigate({ page: 'product', id: product.id })}
@@ -74,11 +143,11 @@ export function ProductCard({ product }: { product: Product }) {
           </span>
           <button
             type="button"
-            disabled={product.stock <= 0}
+            disabled={outOfStock}
             onClick={() => addToCart(product, 1, true)}
-            className="text-xs font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36] disabled:no-underline disabled:text-[#8E887E] transition-colors whitespace-nowrap shrink-0"
+            className="text-xs font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36] disabled:no-underline disabled:text-[#8C2F2F] transition-colors whitespace-nowrap shrink-0"
           >
-            {product.stock > 0 ? 'Quick Add' : 'Waitlist'}
+            {outOfStock ? 'Out of Stock' : 'Quick Add'}
           </button>
         </div>
       </div>

@@ -1,27 +1,13 @@
 import crypto from 'node:crypto';
-
-const ALLOWED_ORIGINS = new Set([
-  'https://vrindart.in',
-  'https://www.vrindart.in',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  ...(process.env.ALLOWED_ORIGIN ? process.env.ALLOWED_ORIGIN.split(',').map((s) => s.trim()) : []),
-]);
+import { applyStrictCors, verifyFirebaseRequest } from './_security.js';
 
 export default async function handler(req, res) {
-  const origin = req.headers.origin;
-  if (origin) {
-    if (!ALLOWED_ORIGINS.has(origin)) {
-      return res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
-    }
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  }
-
+  if (!applyStrictCors(req, res, 'POST, OPTIONS')) return;
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+
+  const authUser = await verifyFirebaseRequest(req, res);
+  if (!authUser) return;
 
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keySecret) {
@@ -51,5 +37,6 @@ export default async function handler(req, res) {
     razorpayOrderId: razorpay_order_id,
     razorpayPaymentId: razorpay_payment_id,
     razorpaySignature: razorpay_signature,
+    verifiedByUid: authUser.uid,
   });
 }

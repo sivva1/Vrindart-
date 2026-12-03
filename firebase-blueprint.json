@@ -60,11 +60,15 @@
           "maxLength": 1000,
           "description": "Primary product photography URL."
         },
+        "galleryImages": {
+          "type": "array",
+          "description": "Bounded slide gallery of up to 8 product image URLs."
+        },
         "artisanOrigin": {
           "type": "string",
           "minLength": 2,
           "maxLength": 120,
-          "description": "Regional craft origin (e.g., Jaipur Atelier, Moradabad)."
+          "description": "Regional craft origin (e.g., Muzaffarnagar, Uttar Pradesh)."
         },
         "featured": {
           "type": "boolean",

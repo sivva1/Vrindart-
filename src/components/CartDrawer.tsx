@@ -5,6 +5,7 @@ import { formatINR } from '../lib/format';
 export function CartDrawer() {
   const {
     cart,
+    products,
     cartCount,
     cartSubtotal,
     drawerOpen,
@@ -70,7 +71,10 @@ export function CartDrawer() {
             </div>
           ) : (
             <ul className="divide-y divide-black/8">
-              {cart.map((item) => (
+              {cart.map((item) => {
+                const liveProd = products.find((p) => p.id === item.productId);
+                const outOfStock = Boolean(liveProd && liveProd.stock <= 0);
+                return (
                 <li key={item.productId} className="py-5 first:pt-0 flex gap-4">
                   <img
                     src={item.imageUrl}
@@ -104,6 +108,11 @@ export function CartDrawer() {
                         </button>
                       </div>
                       <p className="text-xs text-[#6B655C] mt-0.5">{item.artisanOrigin}</p>
+                      {outOfStock && (
+                        <p className="text-[11px] font-medium text-[#8C2F2F] mt-1">
+                          Out of Stock — remove to checkout
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between mt-3">
@@ -132,7 +141,8 @@ export function CartDrawer() {
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

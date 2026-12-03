@@ -1,27 +1,17 @@
 import crypto from 'node:crypto';
-
-const ALLOWED_ORIGINS = new Set([
-  'https://vrindart.in',
-  'https://www.vrindart.in',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  ...(process.env.ALLOWED_ORIGIN ? process.env.ALLOWED_ORIGIN.split(',').map((s) => s.trim()) : []),
-]);
+import {
+  applyStrictCors,
+  fetchAuthoritativeProduct,
+  verifyFirebaseRequest,
+} from './_security.js';
 
 export default async function handler(req, res) {
-  const origin = req.headers.origin;
-  if (origin) {
-    if (!ALLOWED_ORIGINS.has(origin)) {
-      return res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
-    }
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  }
-
+  if (!applyStrictCors(req, res, 'POST, OPTIONS')) return;
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+
+  const authUser = await verifyFirebaseRequest(req, res);
+  if (!authUser) return;
 
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -34,14 +24,37 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Cart must contain between 1 and 25 items.' });
   }
 
-  const subtotal = items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
+  let subtotal = 0;
+  try {
+    for (const item of items) {
+      const productId = typeof item?.productId === 'string' ? item.productId.trim() : '';
+      const title = typeof item?.title === 'string' ? item.title.trim() : 'Product';
+      const qty = Number(item?.qty);
+      if (!productId || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
+        return res.status(400).json({ error: 'Invalid product identifier.' });
+      }
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+        return res.status(400).json({ error: 'Invalid item quantity.' });
+      }
+      const catalogItem = await fetchAuthoritativeProduct(productId);
+      if (!catalogItem) {
+        return res.status(400).json({ error: `Product "${title}" is not published in Firestore.` });
+      }
+      if (catalogItem.stock <= 0 || qty > catalogItem.stock) {
+        return res.status(400).json({ error: `"${title}" is out of stock or exceeds available units.` });
+      }
+      subtotal += catalogItem.price * qty;
+    }
+  } catch (err) {
+    return res.status(400).json({ error: err instanceof Error ? err.message : 'Catalog verification failed.' });
+  }
+
   if (!Number.isFinite(subtotal) || subtotal <= 0) {
     return res.status(400).json({ error: 'Invalid cart total.' });
   }
-  const shipping = 0;
-  const totalINR = subtotal + shipping;
-  const amountPaise = Math.round(totalINR * 100);
 
+  const totalINR = subtotal;
+  const amountPaise = Math.round(totalINR * 100);
   const authString = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
   const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -55,7 +68,11 @@ export default async function handler(req, res) {
       amount: amountPaise,
       currency: 'INR',
       receipt,
-      notes: { store: 'vrindart.in' },
+      notes: {
+        uid: authUser.uid,
+        store: 'vrindart.in',
+        origin: 'Muzaffarnagar, Uttar Pradesh',
+      },
     }),
   });
 

@@ -19,9 +19,31 @@ interface SandboxModalState {
   amountINR: number;
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+async function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if ((window as RazorpayWindow).Razorpay) return true;
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean((window as RazorpayWindow).Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean((window as RazorpayWindow).Razorpay));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
 export function CartCheckoutPage() {
   const {
     cart,
+    products,
     cartSubtotal,
     updateCartQty,
     removeFromCart,
@@ -118,7 +140,7 @@ export function CartCheckoutPage() {
   }) => {
     if (!user) return;
     const idToken = await user.getIdToken();
-    const resp = await fetch('/api/verify-payment', {
+    const resp = await fetch(`${API_BASE}/api/verify-payment`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -166,10 +188,23 @@ export function CartCheckoutPage() {
       return;
     }
 
+    for (const item of cart) {
+      const liveProd = products.find((p) => p.id === item.productId);
+      if (liveProd && (liveProd.stock <= 0 || item.qty > liveProd.stock)) {
+        showToast(
+          liveProd.stock <= 0
+            ? `"${item.title}" is currently out of stock. Please remove it from your bag.`
+            : `Only ${liveProd.stock} unit(s) of "${item.title}" remain in stock.`,
+          'error'
+        );
+        return;
+      }
+    }
+
     setProcessing(true);
     try {
       const idToken = await user.getIdToken();
-      const resp = await fetch('/api/create-order', {
+      const resp = await fetch(`${API_BASE}/api/create-order`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -200,14 +235,21 @@ export function CartCheckoutPage() {
         throw new Error(orderResp.error || 'Unable to initiate payment order.');
       }
 
-      const rzpCtor = (window as RazorpayWindow).Razorpay;
-      if (orderResp.mode === 'razorpay' && orderResp.keyId && rzpCtor) {
+      if (orderResp.mode === 'razorpay') {
+        if (!orderResp.keyId) {
+          throw new Error('Razorpay Key ID is missing from server configuration.');
+        }
+        const loaded = await loadRazorpayScript();
+        const rzpCtor = (window as RazorpayWindow).Razorpay;
+        if (!loaded || !rzpCtor) {
+          throw new Error('Unable to load Razorpay Checkout. Please disable blockers or refresh.');
+        }
         const rzp = new rzpCtor({
           key: orderResp.keyId,
           amount: orderResp.amount,
           currency: 'INR',
           name: 'Vrindart',
-          description: 'Handcrafted Home Decor & Spiritual Art',
+          description: 'Handcrafted Home Decor & Spiritual Art · Muzaffarnagar',
           order_id: orderResp.orderId,
           prefill: {
             name: customerName.trim(),
@@ -274,7 +316,7 @@ export function CartCheckoutPage() {
 
           <p className="text-sm text-[#5C574F] leading-relaxed">
             Your payment has been cryptographically verified and your edition is now queued at our
-            Jaipur atelier for inspection and custom crating.
+            Muzaffarnagar, Uttar Pradesh atelier for inspection and cushioned packing.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 border-y border-black/8 text-xs">
@@ -334,7 +376,7 @@ export function CartCheckoutPage() {
         <div className="py-20 text-center bg-white border border-black/6 mt-10 px-6">
           <p className="font-serif text-2xl text-[#1C1A17] mb-2">Your bag is currently empty</p>
           <p className="text-sm text-[#5C574F] mb-6">
-            Select handcrafted brass, marble, or Pichwai pieces from our collection to proceed.
+            Select handcrafted white cement idols, elephant decor, or brass pieces from our collection to proceed.
           </p>
           <button
             type="button"
@@ -427,7 +469,7 @@ export function CartCheckoutPage() {
                   required
                   value={pincode}
                   onChange={(e) => setPincode(e.target.value)}
-                  placeholder="302001"
+                  placeholder="251001"
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
                 />
               </div>
@@ -442,7 +484,7 @@ export function CartCheckoutPage() {
                 required
                 value={shippingAddress}
                 onChange={(e) => setShippingAddress(e.target.value)}
-                placeholder="B-14 Civil Lines, Near Raj Bhawan"
+                placeholder="24 New Mandi, Near Patel Nagar"
                 className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
               />
             </div>
@@ -455,7 +497,7 @@ export function CartCheckoutPage() {
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Jaipur"
+                  placeholder="Muzaffarnagar"
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
                 />
               </div>
@@ -466,7 +508,7 @@ export function CartCheckoutPage() {
                   required
                   value={stateName}
                   onChange={(e) => setStateName(e.target.value)}
-                  placeholder="Rajasthan"
+                  placeholder="Uttar Pradesh"
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
                 />
               </div>
@@ -492,7 +534,10 @@ export function CartCheckoutPage() {
             <h2 className="font-serif text-xl font-medium text-[#1C1A17]">Order Summary</h2>
 
             <ul className="divide-y divide-black/8">
-              {cart.map((item) => (
+              {cart.map((item) => {
+                const liveProd = products.find((p) => p.id === item.productId);
+                const itemOutOfStock = Boolean(liveProd && liveProd.stock <= 0);
+                return (
                 <li key={item.productId} className="py-4 first:pt-0 flex gap-4">
                   <img
                     src={item.imageUrl}
@@ -515,6 +560,11 @@ export function CartCheckoutPage() {
                       </button>
                     </div>
                     <p className="text-xs text-[#6B655C] mt-0.5">{item.artisanOrigin}</p>
+                    {itemOutOfStock && (
+                      <p className="text-[11px] font-medium text-[#8C2F2F] mt-1">
+                        Out of Stock — please remove to continue
+                      </p>
+                    )}
                     <div className="mt-2.5 flex items-center justify-between">
                       <div className="inline-flex items-center border border-black/12">
                         <button
@@ -541,7 +591,8 @@ export function CartCheckoutPage() {
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
 
             <div className="pt-4 border-t border-black/8 space-y-2.5 text-sm">
