@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health-check document for startup connectivity verification
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Core helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'shivasainy47@gmail.com';
+    }
+
+    function isAdmin() {
+      return isAdminEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation blueprint: Product
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'title', 'subtitle', 'category', 'price', 'stock',
+        'description', 'dimensions', 'care', 'imageUrl',
+        'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'subtitle', 'category', 'price', 'stock',
+        'description', 'dimensions', 'care', 'imageUrl',
+        'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+      data.subtitle is string && data.subtitle.size() <= 180 &&
+      data.category in ['White Cement Idols', 'Cement Decor', 'Sacred Brass', 'Spiritual Art', 'Makrana Stone', 'Ritual Vessels'] &&
+      data.price is number && data.price > 0 && data.price <= 50000000 &&
+      data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
+      data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
+      data.dimensions is string && data.dimensions.size() >= 2 && data.dimensions.size() <= 200 &&
+      data.care is string && data.care.size() >= 2 && data.care.size() <= 500 &&
+      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1000 &&
+      data.artisanOrigin is string && data.artisanOrigin.size() >= 2 && data.artisanOrigin.size() <= 120 &&
+      data.featured is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: UserProfile
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'email', 'phone',
+        'addressLine', 'city', 'state', 'pincode',
+        'role', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+      (!('addressLine' in data) || (data.addressLine is string && data.addressLine.size() <= 250)) &&
+      (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+      (!('state' in data) || (data.state is string && data.state.size() <= 80)) &&
+      (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 20)) &&
+      data.role in ['customer', 'admin'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Order
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'userId', 'customerName', 'customerEmail', 'customerPhone',
+        'shippingAddress', 'city', 'state', 'pincode',
+        'items', 'totalAmount', 'currency', 'paymentMethod',
+        'paymentStatus', 'orderStatus', 'razorpayOrderId',
+        'razorpayPaymentId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'customerName', 'customerEmail', 'customerPhone',
+        'shippingAddress', 'city', 'state', 'pincode',
+        'items', 'totalAmount', 'currency', 'paymentMethod',
+        'paymentStatus', 'orderStatus', 'razorpayOrderId',
+        'razorpayPaymentId', 'razorpaySignature', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+      data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+      data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 30 &&
+      data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 400 &&
+      data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+      data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
+      data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 20 &&
+      data.items is list && data.items.size() >= 1 && data.items.size() <= 25 &&
+      data.items[0] is map &&
+      data.items[0].productId is string && data.items[0].productId.size() >= 1 && data.items[0].productId.size() <= 128 &&
+      data.items[0].title is string && data.items[0].title.size() >= 1 && data.items[0].title.size() <= 140 &&
+      data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 99 &&
+      data.items[0].price is number && data.items[0].price > 0 &&
+      data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000 &&
+      data.currency == 'INR' &&
+      data.paymentMethod in ['razorpay', 'razorpay_test'] &&
+      data.paymentStatus in ['verified', 'pending_verification'] &&
+      data.orderStatus in ['Confirmed', 'Crafting & Packing', 'Shipped', 'Delivered'] &&
+      data.razorpayOrderId is string && data.razorpayOrderId.size() >= 4 && data.razorpayOrderId.size() <= 120 &&
+      data.razorpayPaymentId is string && data.razorpayPaymentId.size() >= 4 && data.razorpayPaymentId.size() <= 120 &&
+      (!('razorpaySignature' in data) || (data.razorpaySignature is string && data.razorpaySignature.size() <= 200)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Admin registry (read-only lookup for UID-based admins; console-managed)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Products catalog
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'category', 'price', 'stock',
+          'description', 'dimensions', 'care', 'imageUrl',
+          'artisanOrigin', 'featured', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Customer profiles (PII strictly isolated)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdminEmail();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'customer' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'addressLine', 'city', 'state', 'pincode', 'updatedAt'
+            ])
+          ) ||
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'addressLine', 'city', 'state', 'pincode', 'role', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Customer orders (owner can create and view their own; admin manages fulfillment status)
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdminEmail());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().orderStatus == 'Confirmed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().totalAmount == existing().totalAmount &&
+        incoming().currency == existing().currency &&
+        incoming().razorpayOrderId == existing().razorpayOrderId &&
+        incoming().razorpayPaymentId == existing().razorpayPaymentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'orderStatus', 'paymentStatus', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

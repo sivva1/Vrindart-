@@ -1,0 +1,284 @@
+import { useState, useEffect } from 'react';
+import { Menu, Search, ShoppingBag, User as UserIcon, X } from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import { formatINR } from '../lib/format';
+
+export function Navbar() {
+  const {
+    route,
+    navigate,
+    user,
+    isAdmin,
+    cartCount,
+    setDrawerOpen,
+    searchOpen,
+    setSearchOpen,
+    products,
+  } = useStore();
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setSearchOpen]);
+
+  const filteredSearch = searchTerm.trim()
+    ? products.filter(
+        (p) =>
+          p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          p.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          p.artisanOrigin.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    : products.slice(0, 4);
+
+  const linkClass = (active: boolean) =>
+    `text-sm font-medium transition-colors whitespace-nowrap shrink-0 underline-offset-8 ${
+      active
+        ? 'text-[#0D261F] underline decoration-[#C5A059] decoration-2'
+        : 'text-[#47423B] hover:text-[#0D261F] hover:underline hover:decoration-[#C5A059]/60'
+    }`;
+
+  return (
+    <>
+      <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAF7F2]/90 border-b border-black/8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'home' })}
+            className="font-serif text-2xl font-semibold tracking-tight text-[#0D261F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0D261F]"
+          >
+            Vrindart
+          </button>
+
+          {/* Zone 2: 4-5 Concise Single-Line Links */}
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'home' })}
+              className={linkClass(route.page === 'home')}
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'shop' })}
+              className={linkClass(route.page === 'shop')}
+            >
+              Collection
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'cart' })}
+              className={linkClass(route.page === 'cart')}
+            >
+              Checkout
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'auth' })}
+              className={linkClass(route.page === 'auth')}
+            >
+              {user ? 'Account' : 'Sign In'}
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigate({ page: 'admin' })}
+                className={linkClass(route.page === 'admin')}
+              >
+                Studio Admin
+              </button>
+            )}
+          </nav>
+
+          {/* Zone 3: Primary Action Cluster */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search collection"
+              className="p-2.5 text-[#1C1A17] hover:text-[#0D261F] transition-colors"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#C5A059]" />
+              <span className="tabular-nums">Bag ({cartCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="md:hidden p-2 text-[#1C1A17]"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Slide-Out Navigation */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 bg-[#0D261F]/40 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] bg-[#FAF7F2] h-full p-6 flex flex-col justify-between border-r border-black/10">
+            <div>
+              <div className="flex items-center justify-between pb-5 border-b border-black/8">
+                <span className="font-serif text-xl font-semibold text-[#0D261F]">Vrindart</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="p-2 text-[#5C574F]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <nav className="mt-6 flex flex-col gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'home' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  Home
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'shop' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  Collection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'cart' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  Checkout
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'auth' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5 inline-flex items-center gap-2"
+                >
+                  <UserIcon className="w-4 h-4 text-[#C5A059]" />
+                  <span>{user ? 'My Account' : 'Sign In'}</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate({ page: 'admin' });
+                    }}
+                    className="text-left text-base font-medium text-[#0D261F] py-1.5"
+                  >
+                    Studio Admin
+                  </button>
+                )}
+              </nav>
+            </div>
+            <p className="text-xs text-[#6B655C]">Jaipur Atelier · vrindart.in</p>
+          </div>
+        </div>
+      )}
+
+      {/* Search Modal */}
+      {searchOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4">
+          <div
+            onClick={() => setSearchOpen(false)}
+            className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 w-full max-w-xl bg-[#FAF7F2] border border-black/10 shadow-2xl p-6">
+            <div className="flex items-center gap-3 pb-4 border-b border-black/10">
+              <Search className="w-4 h-4 text-[#6B655C] shrink-0" />
+              <input
+                type="search"
+                autoFocus
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search brass urlis, Pichwai art, Makrana marble..."
+                className="w-full bg-transparent text-sm text-[#1C1A17] placeholder:text-[#8E887E] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                aria-label="Close search"
+                className="p-1 text-[#5C574F] hover:text-[#1C1A17]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="mt-4 divide-y divide-black/6 max-h-80 overflow-y-auto">
+              {filteredSearch.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#6B655C]">
+                  No pieces matched “{searchTerm}”.
+                </p>
+              ) : (
+                filteredSearch.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      setSearchTerm('');
+                      navigate({ page: 'product', id: item.id });
+                    }}
+                    className="w-full py-3 flex items-center gap-4 text-left hover:bg-[#F2ECE1]/60 px-2 transition-colors"
+                  >
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 object-cover bg-[#F2ECE1] shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-serif text-sm font-medium text-[#1C1A17] truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-[#6B655C] truncate">
+                        {item.category} · {item.artisanOrigin}
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold text-[#1C1A17] tabular-nums shrink-0">
+                      {formatINR(item.price)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

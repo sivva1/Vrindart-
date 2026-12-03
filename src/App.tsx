@@ -1,0 +1,53 @@
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { StoreProvider, useStore } from './context/StoreContext';
+import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
+import { CartDrawer } from './components/CartDrawer';
+import { ToastViewport } from './components/ToastViewport';
+import { HomePage } from './pages/HomePage';
+import { ShopPage } from './pages/ShopPage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
+import { CartCheckoutPage } from './pages/CartCheckoutPage';
+import { AuthAccountPage } from './pages/AuthAccountPage';
+import { AdminPage } from './pages/AdminPage';
+
+function StorefrontShell() {
+  const { route } = useStore();
+
+  const renderPage = () => {
+    switch (route.page) {
+      case 'home':
+        return <HomePage />;
+      case 'shop':
+        return <ShopPage initialCategory={route.category} />;
+      case 'product':
+        return <ProductDetailPage productId={route.id} />;
+      case 'cart':
+        return <CartCheckoutPage />;
+      case 'auth':
+        return <AuthAccountPage />;
+      case 'admin':
+        return <AdminPage />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1C1A17]">
+      <Navbar />
+      <div className="flex-1">{renderPage()}</div>
+      <Footer />
+      <CartDrawer />
+      <ToastViewport />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <StoreProvider>
+        <StorefrontShell />
+      </StoreProvider>
+    </ErrorBoundary>
+  );
+}

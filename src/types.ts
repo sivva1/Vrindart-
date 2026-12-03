@@ -1,0 +1,117 @@
+export type ProductCategory =
+  | 'White Cement Idols'
+  | 'Cement Decor'
+  | 'Sacred Brass'
+  | 'Spiritual Art'
+  | 'Makrana Stone'
+  | 'Ritual Vessels';
+
+export const PRODUCT_CATEGORIES: ProductCategory[] = [
+  'White Cement Idols',
+  'Cement Decor',
+  'Sacred Brass',
+  'Spiritual Art',
+  'Makrana Stone',
+  'Ritual Vessels',
+];
+
+export interface Product {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: ProductCategory;
+  price: number;
+  stock: number;
+  description: string;
+  dimensions: string;
+  care: string;
+  imageUrl: string;
+  galleryImages?: string[];
+  artisanOrigin: string;
+  featured: boolean;
+  isLocalSeed?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CartItem {
+  productId: string;
+  title: string;
+  category: ProductCategory;
+  artisanOrigin: string;
+  price: number;
+  imageUrl: string;
+  qty: number;
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  phone?: string;
+  addressLine?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  role: 'customer' | 'admin';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type OrderStatus =
+  | 'Confirmed'
+  | 'Crafting & Packing'
+  | 'Shipped'
+  | 'Delivered';
+
+export const ORDER_STATUSES: OrderStatus[] = [
+  'Confirmed',
+  'Crafting & Packing',
+  'Shipped',
+  'Delivered',
+];
+
+export interface OrderLineItem {
+  productId: string;
+  title: string;
+  qty: number;
+  price: number;
+  imageUrl?: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  shippingAddress: string;
+  city: string;
+  state: string;
+  pincode: string;
+  items: OrderLineItem[];
+  totalAmount: number;
+  currency: 'INR';
+  paymentMethod: 'razorpay' | 'razorpay_test';
+  paymentStatus: 'verified' | 'pending_verification';
+  orderStatus: OrderStatus;
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AppRoute =
+  | { page: 'home' }
+  | { page: 'shop'; category?: string }
+  | { page: 'product'; id: string }
+  | { page: 'cart' }
+  | { page: 'auth' }
+  | { page: 'admin' };
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  tone: 'success' | 'info' | 'error';
+}

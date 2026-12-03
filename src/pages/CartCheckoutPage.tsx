@@ -1,0 +1,654 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Lock, Minus, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { useStore } from '../context/StoreContext';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { formatINR } from '../lib/format';
+import type { OrderRecord } from '../types';
+
+interface RazorpayWindow extends Window {
+  Razorpay?: new (options: Record<string, unknown>) => {
+    open: () => void;
+  };
+}
+
+interface SandboxModalState {
+  orderId: string;
+  previewPaymentId: string;
+  previewSignature: string;
+  amountINR: number;
+}
+
+export function CartCheckoutPage() {
+  const {
+    cart,
+    cartSubtotal,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    user,
+    userProfile,
+    signInWithGoogle,
+    navigate,
+    showToast,
+  } = useStore();
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [pincode, setPincode] = useState('');
+
+  const [processing, setProcessing] = useState(false);
+  const [sandboxModal, setSandboxModal] = useState<SandboxModalState | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+
+  useEffect(() => {
+    if (userProfile) {
+      setCustomerName((prev) => prev || userProfile.displayName || '');
+      setCustomerEmail((prev) => prev || userProfile.email || '');
+      setCustomerPhone((prev) => prev || userProfile.phone || '');
+      setShippingAddress((prev) => prev || userProfile.addressLine || '');
+      setCity((prev) => prev || userProfile.city || '');
+      setStateName((prev) => prev || userProfile.state || '');
+      setPincode((prev) => prev || userProfile.pincode || '');
+    } else if (user) {
+      setCustomerName((prev) => prev || user.displayName || '');
+      setCustomerEmail((prev) => prev || user.email || '');
+    }
+  }, [user, userProfile]);
+
+  const totalAmount = cartSubtotal;
+
+  const persistVerifiedOrder = async (verification: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+    paymentMethod: 'razorpay' | 'razorpay_test';
+  }) => {
+    if (!user) return;
+    const orderDocId = `vrd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const orderPayload = {
+      userId: user.uid,
+      customerName: customerName.trim().slice(0, 120),
+      customerEmail: customerEmail.trim().slice(0, 160),
+      customerPhone: customerPhone.trim().slice(0, 30),
+      shippingAddress: shippingAddress.trim().slice(0, 400),
+      city: city.trim().slice(0, 80),
+      state: stateName.trim().slice(0, 80),
+      pincode: pincode.trim().slice(0, 20),
+      items: cart.slice(0, 25).map((item) => ({
+        productId: item.productId.slice(0, 128),
+        title: item.title.slice(0, 140),
+        qty: item.qty,
+        price: item.price,
+      })),
+      totalAmount,
+      currency: 'INR' as const,
+      paymentMethod: verification.paymentMethod,
+      paymentStatus: 'verified' as const,
+      orderStatus: 'Confirmed' as const,
+      razorpayOrderId: verification.razorpayOrderId.slice(0, 120),
+      razorpayPaymentId: verification.razorpayPaymentId.slice(0, 120),
+      razorpaySignature: verification.razorpaySignature.slice(0, 200),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await setDoc(doc(db, 'orders', orderDocId), orderPayload);
+      clearCart();
+      setConfirmedOrder({
+        id: orderDocId,
+        ...orderPayload,
+      });
+      showToast('Payment verified and order confirmed.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `orders/${orderDocId}`);
+    }
+  };
+
+  const verifyPaymentWithBackend = async (payload: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+    mode: 'razorpay' | 'razorpay_test';
+  }) => {
+    if (!user) return;
+    const idToken = await user.getIdToken();
+    const resp = await fetch('/api/verify-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await resp.json()) as {
+      verified?: boolean;
+      error?: string;
+      razorpayOrderId?: string;
+      razorpayPaymentId?: string;
+      razorpaySignature?: string;
+    };
+
+    if (!resp.ok || !data.verified) {
+      throw new Error(data.error || 'Payment signature verification failed.');
+    }
+
+    await persistVerifiedOrder({
+      razorpayOrderId: data.razorpayOrderId || payload.razorpay_order_id,
+      razorpayPaymentId: data.razorpayPaymentId || payload.razorpay_payment_id,
+      razorpaySignature: data.razorpaySignature || payload.razorpay_signature,
+      paymentMethod: payload.mode,
+    });
+  };
+
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cart.length === 0) return;
+    if (!user || !user.emailVerified) {
+      showToast('Please sign in with a verified account to complete checkout.', 'info');
+      return;
+    }
+
+    if (
+      customerName.trim().length < 2 ||
+      customerPhone.trim().length < 6 ||
+      shippingAddress.trim().length < 5 ||
+      city.trim().length < 2 ||
+      stateName.trim().length < 2 ||
+      pincode.trim().length < 4
+    ) {
+      showToast('Please complete all required shipping address fields.', 'error');
+      return;
+    }
+
+    setProcessing(true);
+    try {
+      const idToken = await user.getIdToken();
+      const resp = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          items: cart.map((c) => ({
+            productId: c.productId,
+            title: c.title,
+            qty: c.qty,
+            price: c.price,
+          })),
+        }),
+      });
+
+      const orderResp = (await resp.json()) as {
+        mode?: 'razorpay' | 'razorpay_test';
+        orderId?: string;
+        amount?: number;
+        amountINR?: number;
+        keyId?: string | null;
+        previewPaymentId?: string;
+        previewSignature?: string;
+        error?: string;
+      };
+
+      if (!resp.ok || !orderResp.orderId) {
+        throw new Error(orderResp.error || 'Unable to initiate payment order.');
+      }
+
+      const rzpCtor = (window as RazorpayWindow).Razorpay;
+      if (orderResp.mode === 'razorpay' && orderResp.keyId && rzpCtor) {
+        const rzp = new rzpCtor({
+          key: orderResp.keyId,
+          amount: orderResp.amount,
+          currency: 'INR',
+          name: 'Vrindart',
+          description: 'Handcrafted Home Decor & Spiritual Art',
+          order_id: orderResp.orderId,
+          prefill: {
+            name: customerName.trim(),
+            email: customerEmail.trim(),
+            contact: customerPhone.trim(),
+          },
+          theme: { color: '#0D261F' },
+          handler: async (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              await verifyPaymentWithBackend({
+                ...response,
+                mode: 'razorpay',
+              });
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Verification failed.', 'error');
+            } finally {
+              setProcessing(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setProcessing(false);
+              showToast('Payment window closed.', 'info');
+            },
+          },
+        });
+        rzp.open();
+        return;
+      }
+
+      // Preview Sandbox flow when Razorpay secrets are not yet configured in environment
+      setSandboxModal({
+        orderId: orderResp.orderId,
+        previewPaymentId: orderResp.previewPaymentId || '',
+        previewSignature: orderResp.previewSignature || '',
+        amountINR: orderResp.amountINR || totalAmount,
+      });
+      setProcessing(false);
+    } catch (err) {
+      setProcessing(false);
+      showToast(err instanceof Error ? err.message : 'Checkout error.', 'error');
+    }
+  };
+
+  if (confirmedOrder) {
+    return (
+      <main className="max-w-3xl mx-auto px-4 sm:px-8 py-16">
+        <div className="bg-white border border-black/10 p-8 sm:p-10 space-y-6">
+          <div className="flex items-center gap-3 text-[#0D261F]">
+            <CheckCircle2 className="w-7 h-7 text-[#C5A059]" />
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-[#8E6F36]">
+                Order Confirmed
+              </p>
+              <h1 className="font-serif text-3xl font-medium">
+                Thank you, {confirmedOrder.customerName}
+              </h1>
+            </div>
+          </div>
+
+          <p className="text-sm text-[#5C574F] leading-relaxed">
+            Your payment has been cryptographically verified and your edition is now queued at our
+            Jaipur atelier for inspection and custom crating.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 border-y border-black/8 text-xs">
+            <div>
+              <span className="text-[#6B655C] block mb-1">Order Reference</span>
+              <span className="font-semibold text-[#1C1A17] tabular-nums">
+                #{confirmedOrder.id.slice(-8).toUpperCase()}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#6B655C] block mb-1">Razorpay Payment ID</span>
+              <span className="font-semibold text-[#1C1A17] tabular-nums">
+                {confirmedOrder.razorpayPaymentId}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#6B655C] block mb-1">Total Paid</span>
+              <span className="font-semibold text-[#1C1A17] tabular-nums">
+                {formatINR(confirmedOrder.totalAmount)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-4 pt-2">
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'auth' })}
+              className="px-6 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
+            >
+              View Order History
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'shop' })}
+              className="px-6 py-3 border border-black/15 text-sm font-medium text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
+            >
+              Continue Exploring
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="max-w-7xl mx-auto px-4 sm:px-8 py-12 lg:py-16">
+      <div className="pb-8 border-b border-black/8">
+        <p className="text-xs font-medium tracking-[0.18em] uppercase text-[#8E6F36] mb-2">
+          Secure Checkout
+        </p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#1C1A17]">
+          Your Bag & Delivery Details
+        </h1>
+      </div>
+
+      {cart.length === 0 ? (
+        <div className="py-20 text-center bg-white border border-black/6 mt-10 px-6">
+          <p className="font-serif text-2xl text-[#1C1A17] mb-2">Your bag is currently empty</p>
+          <p className="text-sm text-[#5C574F] mb-6">
+            Select handcrafted brass, marble, or Pichwai pieces from our collection to proceed.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'shop' })}
+            className="px-7 py-3.5 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
+          >
+            Browse Collection
+          </button>
+        </div>
+      ) : (
+        <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          {/* Left: Shipping Address Form */}
+          <form
+            onSubmit={handleCheckoutSubmit}
+            className="lg:col-span-7 bg-white border border-black/8 p-6 sm:p-8 space-y-6"
+          >
+            {!user && (
+              <div className="p-5 bg-[#F2ECE1] border border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="font-serif text-base font-medium text-[#1C1A17]">
+                    Sign in to link your order & tracking
+                  </p>
+                  <p className="text-xs text-[#5C574F] mt-0.5">
+                    Verified authentication is required for Razorpay verification.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={signInWithGoogle}
+                  className="px-5 py-2.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium whitespace-nowrap shrink-0"
+                >
+                  Continue with Google
+                </button>
+              </div>
+            )}
+
+            <h2 className="font-serif text-xl font-medium text-[#1C1A17]">
+              Shipping Recipient
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Aarav Singhania"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="aarav@example.com"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="+91 98100 00000"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                  PIN Code
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value)}
+                  placeholder="302001"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                Street Address & Landmark
+              </label>
+              <input
+                type="text"
+                required
+                value={shippingAddress}
+                onChange={(e) => setShippingAddress(e.target.value)}
+                placeholder="B-14 Civil Lines, Near Raj Bhawan"
+                className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">City</label>
+                <input
+                  type="text"
+                  required
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="Jaipur"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1.5">State</label>
+                <input
+                  type="text"
+                  required
+                  value={stateName}
+                  onChange={(e) => setStateName(e.target.value)}
+                  placeholder="Rajasthan"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-xs text-[#5C574F]">
+                <Lock className="w-3.5 h-3.5 text-[#C5A059]" />
+                <span>Razorpay 256-bit encrypted signature verification</span>
+              </div>
+              <button
+                type="submit"
+                disabled={processing || !user}
+                className="px-7 py-3.5 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] disabled:bg-black/30 transition-colors whitespace-nowrap shrink-0 tabular-nums"
+              >
+                {processing ? 'Preparing Payment...' : `Pay ${formatINR(totalAmount)}`}
+              </button>
+            </div>
+          </form>
+
+          {/* Right: Order Summary */}
+          <aside className="lg:col-span-5 bg-white border border-black/8 p-6 sm:p-8 space-y-6">
+            <h2 className="font-serif text-xl font-medium text-[#1C1A17]">Order Summary</h2>
+
+            <ul className="divide-y divide-black/8">
+              {cart.map((item) => (
+                <li key={item.productId} className="py-4 first:pt-0 flex gap-4">
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 object-cover bg-[#F2ECE1] shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-serif text-sm font-medium text-[#1C1A17] truncate">
+                        {item.title}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => removeFromCart(item.productId)}
+                        aria-label={`Remove ${item.title}`}
+                        className="text-[#787269] hover:text-[#8C2F2F]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#6B655C] mt-0.5">{item.artisanOrigin}</p>
+                    <div className="mt-2.5 flex items-center justify-between">
+                      <div className="inline-flex items-center border border-black/12">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.productId, item.qty - 1)}
+                          aria-label="Decrease quantity"
+                          className="px-2 py-1 hover:bg-[#F2ECE1]"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2.5 text-xs tabular-nums">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.productId, item.qty + 1)}
+                          aria-label="Increase quantity"
+                          className="px-2 py-1 hover:bg-[#F2ECE1]"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <span className="text-sm font-semibold text-[#1C1A17] tabular-nums">
+                        {formatINR(item.price * item.qty)}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="pt-4 border-t border-black/8 space-y-2.5 text-sm">
+              <div className="flex justify-between text-[#5C574F]">
+                <span>Subtotal</span>
+                <span className="tabular-nums">{formatINR(cartSubtotal)}</span>
+              </div>
+              <div className="flex justify-between text-[#5C574F]">
+                <span>Delivery Charges</span>
+                <span className="tabular-nums text-[#0D261F] font-medium">
+                  Free (₹0)
+                </span>
+              </div>
+              <div className="pt-3 border-t border-black/8 flex justify-between text-base font-semibold text-[#1C1A17]">
+                <span>Total (INR)</span>
+                <span className="tabular-nums">{formatINR(totalAmount)}</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Razorpay Test Mode Verification Modal (when RAZORPAY_KEY_ID is not yet set in secrets) */}
+      {sandboxModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setSandboxModal(null)}
+            className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 max-w-md w-full bg-[#FAF7F2] border border-black/12 p-7 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-[0.18em] text-[#8E6F36]">
+                  Razorpay Test Verification
+                </p>
+                <h3 className="font-serif text-2xl font-medium text-[#1C1A17] mt-1">
+                  Authorize Test Payment
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSandboxModal(null)}
+                className="p-1 text-[#5C574F]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-white border border-black/8 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-[#6B655C]">Order ID</span>
+                <span className="font-medium text-[#1C1A17] tabular-nums">
+                  {sandboxModal.orderId}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6B655C]">Amount Payable</span>
+                <span className="font-semibold text-[#1C1A17] tabular-nums">
+                  {formatINR(sandboxModal.amountINR)}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#5C574F] leading-relaxed">
+              Live Razorpay API keys are not yet set in server secrets, so this checkout verifies a
+              server-signed HMAC-SHA256 test transaction end-to-end.
+            </p>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  const modal = sandboxModal;
+                  setSandboxModal(null);
+                  setProcessing(true);
+                  try {
+                    await verifyPaymentWithBackend({
+                      razorpay_order_id: modal.orderId,
+                      razorpay_payment_id: modal.previewPaymentId,
+                      razorpay_signature: modal.previewSignature,
+                      mode: 'razorpay_test',
+                    });
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : 'Verification failed.',
+                      'error'
+                    );
+                  } finally {
+                    setProcessing(false);
+                  }
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#C5A059]" />
+                <span>Confirm & Verify</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSandboxModal(null)}
+                className="px-4 py-3 border border-black/15 text-sm text-[#47423B]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

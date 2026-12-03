@@ -1,0 +1,106 @@
+import { useStore } from '../context/StoreContext';
+
+export function Footer() {
+  const { navigate } = useStore();
+
+  return (
+    <footer className="bg-[#0D261F] text-[#FAF7F2] border-t border-white/10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-white/10">
+          <div className="md:col-span-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png"
+                alt="Vrindart monogram"
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 object-cover bg-[#FAF7F2] border border-[#C5A059]/40"
+              />
+              <span className="font-serif text-2xl font-semibold tracking-tight text-[#FAF7F2]">
+                Vrindart
+              </span>
+            </div>
+            <p className="text-sm text-[#D5CFC4] leading-relaxed max-w-sm">
+              Handcrafted white cement idols, sculpted decor, brass, and sacred Pichwai artworks
+              created by Vrindart Studio with safe compact packaging across India.
+            </p>
+          </div>
+
+          <div className="md:col-span-3 space-y-3">
+            <h3 className="text-xs font-medium tracking-[0.16em] uppercase text-[#C5A059]">
+              Curated Rooms
+            </h3>
+            <ul className="space-y-2.5 text-sm text-[#D5CFC4]">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', category: 'White Cement Idols' })}
+                  className="hover:text-white transition-colors"
+                >
+                  White Cement Idols
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', category: 'Cement Decor' })}
+                  className="hover:text-white transition-colors"
+                >
+                  Cement Decor
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', category: 'Sacred Brass' })}
+                  className="hover:text-white transition-colors"
+                >
+                  Sacred Brass
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', category: 'Spiritual Art' })}
+                  className="hover:text-white transition-colors"
+                >
+                  Spiritual Art
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="md:col-span-4 space-y-3">
+            <h3 className="text-xs font-medium tracking-[0.16em] uppercase text-[#C5A059]">
+              Atelier & Patron Care
+            </h3>
+            <div className="space-y-2 text-sm text-[#D5CFC4]">
+              <p>Johari Bazaar Atelier, Jaipur · New Delhi Gallery</p>
+              <p>concierge@vrindart.in</p>
+              <div className="pt-2 flex items-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'auth' })}
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  Order History
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'cart' })}
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  Shopping Bag
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#A9A398]">
+          <p>© {new Date().getFullYear()} Vrindart · vrindart.in. All rights reserved.</p>
+          <p>Insured white-glove delivery across India · Certified handcrafted provenance</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

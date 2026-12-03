@@ -1,0 +1,587 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ADMIN_EMAIL,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import { SEED_PRODUCTS } from '../data/seedCatalog';
+import { sanitizeImageUrl, slugifyProductId } from '../lib/format';
+import type {
+  AppRoute,
+  CartItem,
+  OrderStatus,
+  Product,
+  ProductCategory,
+  ToastMessage,
+  UserProfile,
+} from '../types';
+
+const CART_STORAGE_KEY = 'vrindart_bag_v1';
+
+function parseLocationRoute(): AppRoute {
+  const path = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+
+  if (path === '/shop' || path === '/shop.html') {
+    return { page: 'shop', category: params.get('category') || undefined };
+  }
+  if (path === '/product' || path === '/product.html') {
+    return { page: 'product', id: params.get('id') || '' };
+  }
+  if (path === '/cart' || path === '/cart.html') {
+    return { page: 'cart' };
+  }
+  if (path === '/auth' || path === '/auth.html') {
+    return { page: 'auth' };
+  }
+  if (path === '/admin' || path === '/admin.html') {
+    return { page: 'admin' };
+  }
+  return { page: 'home' };
+}
+
+function buildRouteUrl(route: AppRoute): string {
+  switch (route.page) {
+    case 'home':
+      return '/';
+    case 'shop':
+      return route.category ? `/shop?category=${encodeURIComponent(route.category)}` : '/shop';
+    case 'product':
+      return `/product?id=${encodeURIComponent(route.id)}`;
+    case 'cart':
+      return '/cart';
+    case 'auth':
+      return '/auth';
+    case 'admin':
+      return '/admin';
+  }
+}
+
+export interface ProductInput {
+  title: string;
+  subtitle: string;
+  category: ProductCategory;
+  price: number;
+  stock: number;
+  description: string;
+  dimensions: string;
+  care: string;
+  imageUrl: string;
+  artisanOrigin: string;
+  featured: boolean;
+}
+
+interface StoreContextValue {
+  route: AppRoute;
+  navigate: (route: AppRoute) => void;
+  user: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  userProfile: UserProfile | null;
+  products: Product[];
+  productsLoading: boolean;
+  catalogIsLive: boolean;
+  cart: CartItem[];
+  cartCount: number;
+  cartSubtotal: number;
+  drawerOpen: boolean;
+  setDrawerOpen: (open: boolean) => void;
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+  addToCart: (product: Product, qty?: number, openDrawer?: boolean) => void;
+  updateCartQty: (productId: string, qty: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  toasts: ToastMessage[];
+  showToast: (message: string, tone?: ToastMessage['tone']) => void;
+  dismissToast: (id: string) => void;
+  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  saveUserProfile: (fields: Partial<UserProfile>) => Promise<void>;
+  seedCatalogToFirestore: () => Promise<void>;
+  createProduct: (input: ProductInput) => Promise<void>;
+  updateProduct: (productId: string, input: ProductInput) => Promise<void>;
+  deleteProduct: (productId: string) => Promise<void>;
+  updateOrderStatus: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [route, setRoute] = useState<AppRoute>(() => parseLocationRoute());
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+
+  const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const showToast = useCallback((message: string, tone: ToastMessage['tone'] = 'info') => {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const navigate = useCallback((nextRoute: AppRoute) => {
+    const nextUrl = buildRouteUrl(nextRoute);
+    window.history.pushState({}, '', nextUrl);
+    setRoute(nextRoute);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseLocationRoute());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser || !nextUser.emailVerified) {
+        setUserProfile(null);
+        return;
+      }
+
+      const userPath = `users/${nextUser.uid}`;
+      try {
+        const userRef = doc(db, 'users', nextUser.uid);
+        const snap = await getDoc(userRef);
+        if (snap.exists()) {
+          setUserProfile(snap.data() as UserProfile);
+        } else {
+          const initialProfile: UserProfile = {
+            uid: nextUser.uid,
+            displayName: (nextUser.displayName || nextUser.email?.split('@')[0] || 'Patron').slice(0, 100),
+            email: (nextUser.email || '').slice(0, 160),
+            phone: '',
+            addressLine: '',
+            city: '',
+            state: '',
+            pincode: '',
+            role: 'customer',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(userRef, initialProfile);
+          const createdSnap = await getDoc(userRef);
+          if (createdSnap.exists()) {
+            setUserProfile(createdSnap.data() as UserProfile);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to sync user profile:', err);
+        if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
+          handleFirestoreError(err, OperationType.GET, userPath);
+        }
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const loaded: Product[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<Product, 'id'>),
+          isLocalSeed: false,
+        }));
+        setFirestoreProducts(loaded);
+        setProductsLoading(false);
+      },
+      (error) => {
+        setProductsLoading(false);
+        handleFirestoreError(error, OperationType.LIST, 'products');
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const catalogIsLive = firestoreProducts.length > 0;
+  const products = useMemo(
+    () => (catalogIsLive ? firestoreProducts : SEED_PRODUCTS),
+    [catalogIsLive, firestoreProducts]
+  );
+
+  const isAdmin = Boolean(
+    user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
+  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.qty, 0), [cart]);
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.qty, 0),
+    [cart]
+  );
+
+  const addToCart = useCallback(
+    (product: Product, qty = 1, openDrawer = true) => {
+      if (product.stock <= 0) {
+        showToast('This edition is currently out of stock.', 'error');
+        return;
+      }
+      setCart((prev) => {
+        const existing = prev.find((item) => item.productId === product.id);
+        if (existing) {
+          const nextQty = Math.min(product.stock, existing.qty + qty);
+          return prev.map((item) =>
+            item.productId === product.id ? { ...item, qty: nextQty } : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            title: product.title,
+            category: product.category,
+            artisanOrigin: product.artisanOrigin,
+            price: product.price,
+            imageUrl: product.imageUrl,
+            qty: Math.min(product.stock, Math.max(1, qty)),
+          },
+        ];
+      });
+      showToast(`Added "${product.title}" to your bag.`, 'success');
+      if (openDrawer) setDrawerOpen(true);
+    },
+    [showToast]
+  );
+
+  const updateCartQty = useCallback((productId: string, qty: number) => {
+    if (qty <= 0) {
+      setCart((prev) => prev.filter((item) => item.productId !== productId));
+      return;
+    }
+    setCart((prev) =>
+      prev.map((item) => (item.productId === productId ? { ...item, qty: Math.min(99, qty) } : item))
+    );
+  }, []);
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      showToast(`Welcome to Vrindart, ${result.user.displayName || 'Patron'}.`, 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Google sign-in failed.';
+      showToast(message, 'error');
+    }
+  }, [showToast]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        if (!cred.user.emailVerified) {
+          await sendEmailVerification(cred.user);
+          showToast('Please verify your email link before placing orders or editing profile.', 'info');
+        } else {
+          showToast(`Signed in as ${cred.user.email}.`, 'success');
+        }
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/operation-not-allowed') {
+          showToast(
+            'Email/Password login is not enabled in Firebase Console yet. Please use Google Sign-In.',
+            'error'
+          );
+        } else {
+          showToast(err instanceof Error ? err.message : 'Sign-in failed.', 'error');
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const signUpWithEmail = useCallback(
+    async (name: string, email: string, password: string) => {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(cred.user, { displayName: name.trim().slice(0, 100) });
+        await sendEmailVerification(cred.user);
+        showToast('Account created. A verification link has been sent to your email.', 'success');
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/operation-not-allowed') {
+          showToast(
+            'Email/Password sign-up is not enabled in Firebase Console yet. Please use Google Sign-In.',
+            'error'
+          );
+        } else {
+          showToast(err instanceof Error ? err.message : 'Registration failed.', 'error');
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+    setUserProfile(null);
+    showToast('You have signed out cleanly.', 'info');
+    if (route.page === 'admin') {
+      navigate({ page: 'home' });
+    }
+  }, [navigate, route.page, showToast]);
+
+  const saveUserProfile = useCallback(
+    async (fields: Partial<UserProfile>) => {
+      if (!user) throw new Error('Sign in required.');
+      const userPath = `users/${user.uid}`;
+      const payload = {
+        displayName: (fields.displayName || userProfile?.displayName || 'Patron').trim().slice(0, 100),
+        phone: (fields.phone || '').trim().slice(0, 30),
+        addressLine: (fields.addressLine || '').trim().slice(0, 250),
+        city: (fields.city || '').trim().slice(0, 80),
+        state: (fields.state || '').trim().slice(0, 80),
+        pincode: (fields.pincode || '').trim().slice(0, 20),
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        await updateDoc(doc(db, 'users', user.uid), payload);
+        setUserProfile((prev) => (prev ? { ...prev, ...payload } : null));
+        showToast('Saved shipping preferences.', 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, userPath);
+      }
+    },
+    [showToast, user, userProfile?.displayName]
+  );
+
+  const sanitizeProductPayload = (input: ProductInput) => {
+    const safeUrl = sanitizeImageUrl(input.imageUrl);
+    if (!safeUrl) {
+      throw new Error('Please provide a valid HTTP(S) or studio asset image URL.');
+    }
+    return {
+      title: input.title.trim().slice(0, 140),
+      subtitle: input.subtitle.trim().slice(0, 180),
+      category: input.category,
+      price: Math.max(1, Math.min(50000000, Math.round(Number(input.price)))),
+      stock: Math.max(0, Math.min(100000, Math.round(Number(input.stock)))),
+      description: input.description.trim().slice(0, 2000),
+      dimensions: input.dimensions.trim().slice(0, 200),
+      care: input.care.trim().slice(0, 500),
+      imageUrl: safeUrl.slice(0, 1000),
+      artisanOrigin: input.artisanOrigin.trim().slice(0, 120),
+      featured: Boolean(input.featured),
+    };
+  };
+
+  const seedCatalogToFirestore = useCallback(async () => {
+    if (!isAdmin) {
+      showToast('Admin authorization required.', 'error');
+      return;
+    }
+    try {
+      const batch = writeBatch(db);
+      for (const item of SEED_PRODUCTS) {
+        const ref = doc(db, 'products', item.id);
+        batch.set(ref, {
+          title: item.title,
+          subtitle: item.subtitle,
+          category: item.category,
+          price: item.price,
+          stock: item.stock,
+          description: item.description,
+          dimensions: item.dimensions,
+          care: item.care,
+          imageUrl: item.imageUrl,
+          artisanOrigin: item.artisanOrigin,
+          featured: item.featured,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast('Published curated Vrindart exhibition catalog to Firestore.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'products');
+    }
+  }, [isAdmin, showToast]);
+
+  const createProduct = useCallback(
+    async (input: ProductInput) => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      const clean = sanitizeProductPayload(input);
+      const id = slugifyProductId(clean.title);
+      const path = `products/${id}`;
+      try {
+        await setDoc(doc(db, 'products', id), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Created "${clean.title}".`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  const updateProduct = useCallback(
+    async (productId: string, input: ProductInput) => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      const clean = sanitizeProductPayload(input);
+      const path = `products/${productId}`;
+      try {
+        await updateDoc(doc(db, 'products', productId), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Updated "${clean.title}".`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  const deleteProduct = useCallback(
+    async (productId: string) => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      const path = `products/${productId}`;
+      try {
+        await deleteDoc(doc(db, 'products', productId));
+        showToast('Removed piece from catalog.', 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  const updateOrderStatus = useCallback(
+    async (orderId: string, orderStatus: OrderStatus) => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      const path = `orders/${orderId}`;
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          orderStatus,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Order #${orderId.slice(-6).toUpperCase()} marked as ${orderStatus}.`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  const value: StoreContextValue = {
+    route,
+    navigate,
+    user,
+    authReady,
+    isAdmin,
+    userProfile,
+    products,
+    productsLoading,
+    catalogIsLive,
+    cart,
+    cartCount,
+    cartSubtotal,
+    drawerOpen,
+    setDrawerOpen,
+    searchOpen,
+    setSearchOpen,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    toasts,
+    showToast,
+    dismissToast,
+    signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    logout,
+    saveUserProfile,
+    seedCatalogToFirestore,
+    createProduct,
+    updateProduct,
+    deleteProduct,
+    updateOrderStatus,
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) {
+    throw new Error('useStore must be used inside StoreProvider');
+  }
+  return ctx;
+}
