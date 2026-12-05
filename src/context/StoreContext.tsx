@@ -43,6 +43,7 @@ import type {
 } from '../types';
 
 const CART_STORAGE_KEY = 'vrindart_bag_v1';
+const SAVED_STORAGE_KEY = 'vrindart_saved_v1';
 
 function parseLocationRoute(): AppRoute {
   const path = window.location.pathname.toLowerCase();
@@ -119,6 +120,9 @@ interface StoreContextValue {
   updateCartQty: (productId: string, qty: number) => void;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
+  savedIds: string[];
+  toggleSaved: (product: Product) => void;
+  isSaved: (productId: string) => boolean;
   toasts: ToastMessage[];
   showToast: (message: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
@@ -152,6 +156,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!saved) return [];
       const parsed = JSON.parse(saved);
       return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(SAVED_STORAGE_KEY);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
     } catch {
       return [];
     }
@@ -195,6 +210,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // ignore storage quota failures
     }
   }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds));
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [savedIds]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -329,6 +352,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const clearCart = useCallback(() => {
     setCart([]);
   }, []);
+
+  const toggleSaved = useCallback(
+    (product: Product) => {
+      setSavedIds((prev) => {
+        const exists = prev.includes(product.id);
+        const next = exists ? prev.filter((id) => id !== product.id) : [...prev, product.id];
+        showToast(
+          exists
+            ? `Removed "${product.title}" from saved pieces.`
+            : `Saved "${product.title}" to your shortlist.`,
+          'info'
+        );
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const isSaved = useCallback(
+    (productId: string) => savedIds.includes(productId),
+    [savedIds]
+  );
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -607,6 +652,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateCartQty,
     removeFromCart,
     clearCart,
+    savedIds,
+    toggleSaved,
+    isSaved,
     toasts,
     showToast,
     dismissToast,

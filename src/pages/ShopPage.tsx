@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { Heart, Search, SlidersHorizontal } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { PRODUCT_CATEGORIES } from '../types';
@@ -7,10 +7,11 @@ import { PRODUCT_CATEGORIES } from '../types';
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
 export function ShopPage({ initialCategory }: { initialCategory?: string }) {
-  const { products, productsLoading } = useStore();
+  const { products, productsLoading, savedIds } = useStore();
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'All');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [inStockOnly, setInStockOnly] = useState(false);
 
   useEffect(() => {
     setSelectedCategory(initialCategory || 'All');
@@ -20,14 +21,19 @@ export function ShopPage({ initialCategory }: { initialCategory?: string }) {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((item) => {
       const matchesCategory =
-        selectedCategory === 'All' || item.category === selectedCategory;
+        selectedCategory === 'All'
+          ? true
+          : selectedCategory === 'Saved'
+          ? savedIds.includes(item.id)
+          : item.category === selectedCategory;
+      const matchesStock = !inStockOnly || item.stock > 0;
       const matchesQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
         item.subtitle.toLowerCase().includes(q) ||
         item.artisanOrigin.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q);
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesStock && matchesQuery;
     });
 
     if (sortBy === 'price-asc') {
@@ -37,7 +43,7 @@ export function ShopPage({ initialCategory }: { initialCategory?: string }) {
       return [...list].sort((a, b) => b.price - a.price);
     }
     return [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
-  }, [products, searchQuery, selectedCategory, sortBy]);
+  }, [products, searchQuery, selectedCategory, sortBy, savedIds, inStockOnly]);
 
   const categories = ['All', ...PRODUCT_CATEGORIES];
 
@@ -49,7 +55,11 @@ export function ShopPage({ initialCategory }: { initialCategory?: string }) {
             Vrindart Catalog
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#1C1A17]">
-            {selectedCategory === 'All' ? 'All Handcrafted Editions' : selectedCategory}
+            {selectedCategory === 'All'
+              ? 'All Handcrafted Editions'
+              : selectedCategory === 'Saved'
+              ? 'Your Saved Shortlist'
+              : selectedCategory}
           </h1>
         </div>
         <p className="text-sm text-[#5C574F] tabular-nums">
@@ -77,10 +87,36 @@ export function ShopPage({ initialCategory }: { initialCategory?: string }) {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('Saved')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+              selectedCategory === 'Saved'
+                ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
+                : 'bg-white text-[#47423B] border-black/10 hover:border-[#0D261F]'
+            }`}
+          >
+            <Heart
+              className={`w-3.5 h-3.5 ${
+                selectedCategory === 'Saved' ? 'fill-[#C5A059] text-[#C5A059]' : 'text-[#C5A059]'
+              }`}
+            />
+            <span className="tabular-nums">Saved ({savedIds.length})</span>
+          </button>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="relative flex-1 sm:w-64">
+          <label className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-black/12 text-xs text-[#47423B] cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={inStockOnly}
+              onChange={(e) => setInStockOnly(e.target.checked)}
+              className="accent-[#0D261F]"
+            />
+            <span>Ready to Ship</span>
+          </label>
+
+          <div className="relative flex-1 sm:w-56">
             <Search className="w-4 h-4 text-[#787269] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
@@ -126,20 +162,25 @@ export function ShopPage({ initialCategory }: { initialCategory?: string }) {
         ) : filteredProducts.length === 0 ? (
           <div className="py-20 text-center bg-white border border-black/6 px-6">
             <p className="font-serif text-2xl text-[#1C1A17] mb-2">
-              No pieces matched your selection
+              {selectedCategory === 'Saved'
+                ? 'Your saved shortlist is empty'
+                : 'No pieces matched your selection'}
             </p>
             <p className="text-sm text-[#5C574F] mb-6">
-              Try clearing your search filter or exploring all handcrafted categories.
+              {selectedCategory === 'Saved'
+                ? 'Tap the heart icon on any idol or decor piece to shortlist it for comparison.'
+                : 'Try clearing your search filter or exploring all handcrafted categories.'}
             </p>
             <button
               type="button"
               onClick={() => {
                 setSelectedCategory('All');
                 setSearchQuery('');
+                setInStockOnly(false);
               }}
               className="px-6 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
             >
-              Reset Filters
+              Browse All Editions
             </button>
           </div>
         ) : (

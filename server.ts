@@ -343,7 +343,8 @@ async function createServer(): Promise<void> {
 
   app.use('/api', applyStrictCors);
 
-  const cleanEnv = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '');
+  const cleanEnv = (val?: string) =>
+    (val || '').replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim();
 
   app.get('/api/config', (_req: Request, res: Response) => {
     const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID) || null;
@@ -391,7 +392,13 @@ async function createServer(): Promise<void> {
 
         if (!rzpResp.ok) {
           const errText = await rzpResp.text();
-          res.status(502).json({ error: `Razorpay order creation failed: ${errText}` });
+          const keyHint = `${keyId.slice(0, 14)}... (len ${keyId.length})`;
+          const secretHint = keySecret.startsWith('rzp_')
+            ? 'RAZORPAY_KEY_SECRET appears to contain a Key ID (starts with rzp_) instead of the Secret'
+            : `secret len ${keySecret.length}`;
+          res.status(502).json({
+            error: `Razorpay order creation failed [${keyHint}, ${secretHint}]: ${errText}`,
+          });
           return;
         }
 

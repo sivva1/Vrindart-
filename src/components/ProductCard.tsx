@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Plus, Sparkles } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../lib/format';
 import type { Product } from '../types';
 
 export function ProductCard({ product }: { product: Product }) {
-  const { navigate, addToCart } = useStore();
+  const { navigate, addToCart, isSaved, toggleSaved } = useStore();
   const [imgError, setImgError] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
 
@@ -15,6 +15,7 @@ export function ProductCard({ product }: { product: Product }) {
       : [product.imageUrl];
   const safeIndex = Math.min(slideIndex, Math.max(0, gallery.length - 1));
   const outOfStock = product.stock <= 0;
+  const saved = isSaved(product.id);
 
   return (
     <article className="group flex flex-col bg-white border border-black/6 transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(13,38,31,0.28)]">
@@ -62,6 +63,22 @@ export function ProductCard({ product }: { product: Product }) {
             Out of Stock
           </div>
         )}
+
+        <button
+          type="button"
+          aria-label={saved ? `Remove ${product.title} from saved` : `Save ${product.title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleSaved(product);
+          }}
+          className={`absolute top-3 right-3 p-2 border transition-colors ${
+            saved
+              ? 'bg-[#0D261F] text-[#C5A059] border-[#0D261F]'
+              : 'bg-[#FAF7F2]/90 text-[#1C1A17] border-black/10 hover:bg-white'
+          }`}
+        >
+          <Heart className={`w-3.5 h-3.5 ${saved ? 'fill-[#C5A059] text-[#C5A059]' : ''}`} />
+        </button>
 
         {gallery.length > 1 && (
           <>

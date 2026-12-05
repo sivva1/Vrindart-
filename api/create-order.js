@@ -91,7 +91,13 @@ export default async function handler(req, res) {
 
   if (!rzpResp.ok) {
     const errText = await rzpResp.text();
-    return res.status(502).json({ error: `Razorpay order creation failed: ${errText}` });
+    const keyHint = `${keyId.slice(0, 14)}... (len ${keyId.length})`;
+    const secretHint = keySecret.startsWith('rzp_')
+      ? 'RAZORPAY_KEY_SECRET appears to contain a Key ID (starts with rzp_) instead of the Secret'
+      : `secret len ${keySecret.length}`;
+    return res.status(502).json({
+      error: `Razorpay order creation failed [${keyHint}, ${secretHint}]: ${errText}`,
+    });
   }
 
   const order = await rzpResp.json();

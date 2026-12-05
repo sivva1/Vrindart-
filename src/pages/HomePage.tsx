@@ -103,8 +103,8 @@ export function HomePage() {
               <p className="text-xs text-[#6B655C] mt-1">Compact 10 × 8 × 6 cm bubble-wrapped box</p>
             </div>
             <div>
-              <p className="font-serif text-base font-medium text-[#1C1A17]">Direct Atelier Pricing</p>
-              <p className="text-xs text-[#6B655C] mt-1">Lower volumetric weight, insured delivery</p>
+              <p className="font-serif text-base font-medium text-[#1C1A17]">Complimentary Delivery</p>
+              <p className="text-xs text-[#6B655C] mt-1">₹0 delivery across India, insured transit</p>
             </div>
           </div>
         </div>

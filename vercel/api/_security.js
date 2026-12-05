@@ -180,7 +180,10 @@ export async function isFirestoreCatalogEmpty() {
 }
 
 export function getRazorpayCredentials() {
-  const clean = (val) => (typeof val === 'string' ? val.trim().replace(/^["']|["']$/g, '') : '');
+  const clean = (val) =>
+    typeof val === 'string'
+      ? val.replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim()
+      : '';
   const keyId = clean(process.env.RAZORPAY_KEY_ID);
   const keySecret = clean(process.env.RAZORPAY_KEY_SECRET);
   return { keyId, keySecret };

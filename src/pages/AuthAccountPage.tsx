@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { LogOut, Package, Shield, UserCheck } from 'lucide-react';
+import { LogOut, Mail, Package, Shield, UserCheck } from 'lucide-react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp } from '../lib/format';
-import type { OrderRecord } from '../types';
+import { lookupIndianPincode } from '../lib/pincode';
+import { ORDER_STATUSES, type OrderRecord } from '../types';
 
 export function AuthAccountPage() {
   const {
@@ -348,9 +349,23 @@ export function AuthAccountPage() {
               <label className="block text-xs font-medium text-[#47423B] mb-1">PIN</label>
               <input
                 type="text"
+                inputMode="numeric"
+                maxLength={6}
                 value={profileForm.pincode}
-                onChange={(e) => setProfileForm((p) => ({ ...p, pincode: e.target.value }))}
-                className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  const info = cleaned.length === 6 ? lookupIndianPincode(cleaned) : null;
+                  setProfileForm((p) => ({
+                    ...p,
+                    pincode: cleaned,
+                    city: !p.city.trim() && info?.cityHint ? info.cityHint : p.city,
+                    state:
+                      !p.state.trim() && info?.valid && info.state !== 'India'
+                        ? info.state
+                        : p.state,
+                  }));
+                }}
+                className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F] tabular-nums"
               />
             </div>
           </div>
@@ -390,7 +405,9 @@ export function AuthAccountPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {orders.map((order) => (
+              {orders.map((order) => {
+                const currentStep = Math.max(0, ORDER_STATUSES.indexOf(order.orderStatus));
+                return (
                 <article
                   key={order.id}
                   className="bg-white border border-black/8 p-6 space-y-4"
@@ -408,6 +425,29 @@ export function AuthAccountPage() {
                     <span className="font-semibold text-[#0D261F]">{order.orderStatus}</span>
                   </div>
 
+                  {/* Step Tracking Bar */}
+                  <div className="grid grid-cols-4 gap-2 text-[11px]">
+                    {ORDER_STATUSES.map((step, idx) => {
+                      const done = idx <= currentStep;
+                      return (
+                        <div key={step} className="space-y-1.5">
+                          <div
+                            className={`h-1 w-full ${
+                              done ? 'bg-[#0D261F]' : 'bg-black/10'
+                            }`}
+                          />
+                          <p
+                            className={`truncate ${
+                              done ? 'text-[#0D261F] font-medium' : 'text-[#8E887E]'
+                            }`}
+                          >
+                            {step}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
                   <ul className="space-y-1.5 text-sm text-[#1C1A17]">
                     {order.items.map((item, idx) => (
                       <li key={idx} className="flex justify-between gap-4">
@@ -421,16 +461,28 @@ export function AuthAccountPage() {
                     ))}
                   </ul>
 
-                  <div className="pt-3 border-t border-black/8 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B655C]">
-                    <span>
-                      Razorpay Ref: <strong className="text-[#1C1A17]">{order.razorpayPaymentId}</strong>
-                    </span>
+                  <div className="pt-3 border-t border-black/8 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B655C]">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span>
+                        Razorpay Ref: <strong className="text-[#1C1A17]">{order.razorpayPaymentId}</strong>
+                      </span>
+                      <a
+                        href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
+                          `Order Support #${order.id.slice(-8).toUpperCase()}`
+                        )}`}
+                        className="inline-flex items-center gap-1 text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36]"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Need help?</span>
+                      </a>
+                    </div>
                     <span className="text-sm font-semibold text-[#1C1A17] tabular-nums">
                       Total: {formatINR(order.totalAmount)}
                     </span>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

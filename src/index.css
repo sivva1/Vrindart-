@@ -50,6 +50,15 @@
   animation: vrindartShimmer 1.6s infinite linear;
 }
 
+@media print {
+  header, footer, nav, button {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

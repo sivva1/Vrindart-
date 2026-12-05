@@ -56,7 +56,8 @@ export function CartDrawer() {
               <ShoppingBag className="w-10 h-10 text-[#C5A059] mb-4 stroke-[1.3]" />
               <p className="font-serif text-xl text-[#1C1A17] mb-2">Your bag is empty</p>
               <p className="text-sm text-[#5C574F] max-w-xs mb-6">
-                Explore hand-cast brass sculptures, Pichwai artworks, and Makrana marble pieces.
+                Explore handcrafted white cement idols, gold-accented elephant decor, sacred brass,
+                and Pichwai artworks.
               </p>
               <button
                 type="button"

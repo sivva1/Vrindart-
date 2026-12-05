@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Lock, Minus, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Lock, Mail, Minus, Plus, Printer, ShieldCheck, Trash2, X } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR } from '../lib/format';
+import { lookupIndianPincode } from '../lib/pincode';
 import type { OrderRecord } from '../types';
 
 interface RazorpayWindow extends Window {
@@ -98,6 +99,23 @@ export function CartCheckoutPage() {
   }, [user, userProfile]);
 
   const totalAmount = cartSubtotal;
+  const pinPreview = useMemo(() => lookupIndianPincode(pincode), [pincode]);
+
+  const handlePincodeChange = (rawVal: string) => {
+    const cleaned = rawVal.replace(/\D/g, '').slice(0, 6);
+    setPincode(cleaned);
+    if (cleaned.length === 6) {
+      const info = lookupIndianPincode(cleaned);
+      if (info.valid) {
+        if (!city.trim() && info.cityHint) {
+          setCity(info.cityHint);
+        }
+        if (!stateName.trim() && info.state && info.state !== 'India') {
+          setStateName(info.state);
+        }
+      }
+    }
+  };
 
   const persistVerifiedOrder = async (verification: {
     razorpayOrderId: string;
@@ -355,7 +373,7 @@ export function CartCheckoutPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-4 pt-2">
+          <div className="flex flex-wrap gap-3 pt-2">
             <button
               type="button"
               onClick={() => navigate({ page: 'auth' })}
@@ -363,6 +381,23 @@ export function CartCheckoutPage() {
             >
               View Order History
             </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 px-5 py-3 border border-black/15 text-sm font-medium text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
+            >
+              <Printer className="w-4 h-4 text-[#C5A059]" />
+              <span>Print Receipt</span>
+            </button>
+            <a
+              href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
+                `Vrindart Order #${confirmedOrder.id.slice(-8).toUpperCase()}`
+              )}`}
+              className="inline-flex items-center gap-2 px-5 py-3 border border-black/15 text-sm font-medium text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
+            >
+              <Mail className="w-4 h-4 text-[#C5A059]" />
+              <span>Studio Support</span>
+            </a>
             <button
               type="button"
               onClick={() => navigate({ page: 'shop' })}
@@ -481,12 +516,19 @@ export function CartCheckoutPage() {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={6}
                   required
                   value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
+                  onChange={(e) => handlePincodeChange(e.target.value)}
                   placeholder="251001"
-                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F] tabular-nums"
                 />
+                {pinPreview.valid && (
+                  <p className="mt-1 text-[11px] text-[#0D261F]">
+                    {pinPreview.zoneLabel} · Est. arrival {pinPreview.etaLabel}
+                  </p>
+                )}
               </div>
             </div>
 

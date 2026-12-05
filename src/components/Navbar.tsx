@@ -226,7 +226,7 @@ export function Navbar() {
                 autoFocus
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search brass urlis, Pichwai art, Makrana marble..."
+                placeholder="Search white cement idols, elephants, brass urlis..."
                 className="w-full bg-transparent text-sm text-[#1C1A17] placeholder:text-[#8E887E] focus:outline-none"
               />
               <button
