@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LogOut, Mail, Package, Shield, UserCheck } from 'lucide-react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp } from '../lib/format';
@@ -54,12 +54,12 @@ export function AuthAccountPage() {
   }, [userProfile]);
 
   useEffect(() => {
-    if (!user || !user.emailVerified) {
+    if (!authReady || !user || !user.emailVerified) {
       setOrders([]);
       return;
     }
     setOrdersLoading(true);
-    const q = query(collection(db, 'orders'), where('userId', '==', user.uid));
+    const q = query(collection(db, 'orders'), where('userId', '==', user.uid), limit(100));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -81,7 +81,7 @@ export function AuthAccountPage() {
       }
     );
     return () => unsubscribe();
-  }, [user]);
+  }, [authReady, user]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

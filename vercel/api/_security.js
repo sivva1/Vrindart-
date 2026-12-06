@@ -29,7 +29,14 @@ const ALLOWED_ORIGINS = new Set([
 
 let certCache = null;
 
+export const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{4,120}$/;
+export const SAFE_HEX_SIG_REGEX = /^[a-fA-F0-9]{32,200}$/;
+
 export function applyStrictCors(req, res, methods = 'POST, OPTIONS') {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cache-Control', 'no-store');
+
   const origin = req.headers.origin;
   const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
     .toString()
@@ -155,6 +162,7 @@ export async function fetchAuthoritativeProduct(productId) {
   const doc = await resp.json();
   const priceField = doc.fields?.price;
   const stockField = doc.fields?.stock;
+  const titleField = doc.fields?.title;
   const price =
     typeof priceField?.doubleValue === 'number'
       ? priceField.doubleValue
@@ -163,10 +171,11 @@ export async function fetchAuthoritativeProduct(productId) {
     typeof stockField?.doubleValue === 'number'
       ? stockField.doubleValue
       : Number(stockField?.integerValue);
+  const title = typeof titleField?.stringValue === 'string' ? titleField.stringValue : undefined;
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
     throw new Error('Invalid product pricing metadata.');
   }
-  return { price: Math.round(price), stock };
+  return { price: Math.round(price), stock, title };
 }
 
 export async function isFirestoreCatalogEmpty() {
@@ -177,6 +186,75 @@ export async function isFirestoreCatalogEmpty() {
   if (!resp.ok) return false;
   const data = await resp.json();
   return !Array.isArray(data.documents) || data.documents.length === 0;
+}
+
+export async function computeVerifiedTotalINR(items) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
+    throw new Error('Cart must contain between 1 and 25 items.');
+  }
+
+  let emptyCatalogChecked = null;
+  const aggregatedQty = new Map();
+  const productCache = new Map();
+  const sanitized = [];
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Invalid cart item entry.');
+    }
+    const productId = typeof item.productId === 'string' ? item.productId.trim() : '';
+    const clientTitle = typeof item.title === 'string' ? item.title.trim() : 'Product';
+    const qty = Number(item.qty);
+
+    if (!productId || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
+      throw new Error('Invalid product identifier.');
+    }
+    if (!clientTitle || clientTitle.length > 140) {
+      throw new Error('Invalid product title.');
+    }
+    if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+      throw new Error('Invalid item quantity.');
+    }
+
+    let catalogItem = productCache.get(productId) || null;
+    if (!catalogItem) {
+      catalogItem = await fetchAuthoritativeProduct(productId);
+      if (!catalogItem) {
+        if (emptyCatalogChecked === null) {
+          emptyCatalogChecked = await isFirestoreCatalogEmpty();
+        }
+        if (emptyCatalogChecked && SEED_CATALOG_FALLBACK[productId]) {
+          catalogItem = SEED_CATALOG_FALLBACK[productId];
+        } else {
+          throw new Error(`Product "${clientTitle}" is not published in Firestore.`);
+        }
+      }
+      productCache.set(productId, catalogItem);
+    }
+
+    const totalQtyForProduct = (aggregatedQty.get(productId) || 0) + qty;
+    aggregatedQty.set(productId, totalQtyForProduct);
+
+    if (catalogItem.stock <= 0 || totalQtyForProduct > catalogItem.stock || totalQtyForProduct > 99) {
+      throw new Error(
+        `"${catalogItem.title || clientTitle}" is out of stock or exceeds available units.`
+      );
+    }
+
+    sanitized.push({
+      productId,
+      title: (catalogItem.title || clientTitle).slice(0, 140),
+      qty,
+      price: Math.round(catalogItem.price),
+    });
+  }
+
+  const totalINR = sanitized.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
+  if (!Number.isFinite(totalINR) || totalINR <= 0) {
+    throw new Error('Invalid cart total.');
+  }
+
+  return { items: sanitized, totalINR };
 }
 
 export function getRazorpayCredentials() {

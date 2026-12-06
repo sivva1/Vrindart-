@@ -4,12 +4,14 @@ import {
   Layers,
   Package,
   Plus,
+  Printer,
+  Search,
   ShieldAlert,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp, sanitizeImageUrl } from '../lib/format';
@@ -76,25 +78,28 @@ export function AdminPage() {
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
 
   useEffect(() => {
-    if (!isAdmin) {
+    if (!authReady || !isAdmin) {
       setOrders([]);
       return;
     }
     setOrdersLoading(true);
-    const unsubscribe = onSnapshot(
+    const ordersQuery = query(
       collection(db, 'orders'),
+      orderBy('createdAt', 'desc'),
+      limit(200)
+    );
+    const unsubscribe = onSnapshot(
+      ordersQuery,
       (snapshot) => {
         const list: OrderRecord[] = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...(docSnap.data() as Omit<OrderRecord, 'id'>),
         }));
-        list.sort((a, b) => {
-          const aSec = (a.createdAt as { seconds?: number })?.seconds || 0;
-          const bSec = (b.createdAt as { seconds?: number })?.seconds || 0;
-          return bSec - aSec;
-        });
         setOrders(list);
         setOrdersLoading(false);
       },
@@ -104,7 +109,30 @@ export function AdminPage() {
       }
     );
     return () => unsubscribe();
-  }, [isAdmin]);
+  }, [authReady, isAdmin]);
+
+  const filteredOrders = useMemo(() => {
+    const term = orderSearch.trim().toLowerCase();
+    return orders.filter((ord) => {
+      if (orderStatusFilter !== 'ALL' && ord.orderStatus !== orderStatusFilter) {
+        return false;
+      }
+      if (!term) return true;
+      const hay = [
+        ord.id,
+        ord.id.slice(-8),
+        ord.customerName,
+        ord.customerPhone,
+        ord.customerEmail,
+        ord.city,
+        ord.pincode,
+        ord.razorpayPaymentId,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(term);
+    });
+  }, [orders, orderSearch, orderStatusFilter]);
 
   const totalRevenue = useMemo(
     () => orders.reduce((sum, ord) => sum + (Number(ord.totalAmount) || 0), 0),
@@ -234,8 +262,12 @@ export function AdminPage() {
   const previewUrl = sanitizeImageUrl(form.imageUrl);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-8 py-10">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+    <main className="max-w-7xl mx-auto px-4 sm:px-8 py-10 print:p-0 print:max-w-none">
+      <div
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-8 items-start ${
+          invoiceOrder ? 'print:hidden' : ''
+        }`}
+      >
         {/* Clean Sidebar */}
         <aside className="lg:col-span-3 bg-[#0D261F] text-[#FAF7F2] p-6 space-y-6">
           <div>
@@ -442,10 +474,44 @@ export function AdminPage() {
             </div>
           ) : (
             <div className="bg-white border border-black/8">
-              <div className="px-6 py-5 border-b border-black/8">
-                <h2 className="font-serif text-xl font-medium text-[#1C1A17]">
-                  Incoming Patron Orders
-                </h2>
+              <div className="px-6 py-5 border-b border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-serif text-xl font-medium text-[#1C1A17]">
+                    Incoming Patron Orders
+                  </h2>
+                  <p className="text-xs text-[#6B655C] mt-0.5">
+                    Review verified transactions, update dispatch stage, or print a studio bill.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#787269] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="Order #, patron, phone..."
+                      aria-label="Search orders"
+                      className="pl-8 pr-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs text-[#1C1A17] w-48 focus:outline-none focus:border-[#0D261F]"
+                    />
+                  </div>
+                  <select
+                    value={orderStatusFilter}
+                    onChange={(e) =>
+                      setOrderStatusFilter(e.target.value as 'ALL' | OrderStatus)
+                    }
+                    aria-label="Filter orders by status"
+                    className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    {ORDER_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {ordersLoading ? (
@@ -457,9 +523,13 @@ export function AdminPage() {
                 <div className="p-12 text-center text-sm text-[#5C574F]">
                   No verified orders have been placed yet.
                 </div>
+              ) : filteredOrders.length === 0 ? (
+                <div className="p-12 text-center text-sm text-[#5C574F]">
+                  No orders match your current search or status filter.
+                </div>
               ) : (
                 <div className="divide-y divide-black/8">
-                  {orders.map((order) => (
+                  {filteredOrders.map((order) => (
                     <div
                       key={order.id}
                       className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -478,31 +548,42 @@ export function AdminPage() {
                           {order.customerName} ({order.customerPhone})
                         </p>
                         <p className="text-xs text-[#5C574F]">
-                          {order.shippingAddress}, {order.city}, {order.state} {order.pincode}
+                          {order.customerEmail} · {order.shippingAddress}, {order.city},{' '}
+                          {order.state} {order.pincode}
                         </p>
                         <p className="text-xs text-[#47423B] pt-1">
                           {order.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}
                         </p>
                       </div>
 
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-3 shrink-0">
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2.5 shrink-0">
                         <span className="text-base font-semibold text-[#1C1A17] tabular-nums">
                           {formatINR(order.totalAmount)}
                         </span>
-                        <select
-                          value={order.orderStatus}
-                          onChange={(e) =>
-                            updateOrderStatus(order.id, e.target.value as OrderStatus)
-                          }
-                          aria-label={`Update status for order ${order.id}`}
-                          className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
-                        >
-                          {ORDER_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                              {status}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={order.orderStatus}
+                            onChange={(e) =>
+                              updateOrderStatus(order.id, e.target.value as OrderStatus)
+                            }
+                            aria-label={`Update status for order ${order.id}`}
+                            className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
+                          >
+                            {ORDER_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(order)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-[#C5A059]" />
+                            <span>Print Bill</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -823,7 +904,7 @@ export function AdminPage() {
 
       {/* Custom Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
           <div
             onClick={() => setDeleteTarget(null)}
             className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
@@ -854,6 +935,207 @@ export function AdminPage() {
               >
                 Delete Piece
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Studio Bill / Invoice Modal */}
+      {invoiceOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:static print:inset-auto print:p-0 print:block">
+          <div
+            onClick={() => setInvoiceOrder(null)}
+            className="fixed inset-0 bg-[#0D261F]/55 backdrop-blur-[2px] print:hidden"
+          />
+          <div className="relative z-10 w-full max-w-3xl max-h-[92vh] overflow-y-auto bg-white border border-black/15 shadow-2xl print:max-h-none print:overflow-visible print:max-w-none print:border-0 print:shadow-none">
+            {/* Screen Toolbar */}
+            <div className="sticky top-0 z-10 bg-[#FAF7F2] border-b border-black/10 px-6 py-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-[#8E6F36]">
+                  Studio Billing Desk
+                </p>
+                <h3 className="font-serif text-lg font-medium text-[#1C1A17]">
+                  Invoice #{invoiceOrder.id.slice(-8).toUpperCase()}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#C5A059]" />
+                  <span>Print / Save PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceOrder(null)}
+                  aria-label="Close invoice preview"
+                  className="p-2 border border-black/15 text-[#47423B] hover:bg-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Invoice Sheet */}
+            <div id="vrindart-admin-invoice" className="print-invoice-sheet p-7 sm:p-10 space-y-8 bg-white text-[#1C1A17]">
+              {/* Studio & Invoice Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-6 border-b border-black/15">
+                <div className="flex items-start gap-4">
+                  <img
+                    src="/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png"
+                    alt="Vrindart monogram"
+                    referrerPolicy="no-referrer"
+                    className="w-14 h-14 object-contain border border-[#C5A059]/40 bg-[#FAF7F2] p-1 shrink-0"
+                  />
+                  <div>
+                    <h2 className="font-serif text-2xl font-semibold tracking-wide text-[#0D261F]">
+                      VRINDART
+                    </h2>
+                    <p className="text-xs text-[#5C574F] mt-0.5">
+                      Handcrafted White Cement Idols & Sacred Art
+                    </p>
+                    <p className="text-xs text-[#5C574F] mt-1">
+                      Muzaffarnagar, Uttar Pradesh · PIN 251001, India
+                    </p>
+                    <p className="text-xs text-[#5C574F]">
+                      vrindart.in · vrindart7@gmail.com
+                    </p>
+                  </div>
+                </div>
+
+                <div className="sm:text-right space-y-1 text-xs">
+                  <p className="text-[11px] uppercase tracking-[0.2em] font-semibold text-[#8E6F36]">
+                    Customer Order Bill
+                  </p>
+                  <p className="text-base font-semibold text-[#1C1A17] tabular-nums">
+                    Bill No: VRD-{invoiceOrder.id.slice(-8).toUpperCase()}
+                  </p>
+                  <p className="text-[#5C574F]">
+                    Order Date: <span className="text-[#1C1A17] font-medium">{formatTimestamp(invoiceOrder.createdAt)}</span>
+                  </p>
+                  <p className="text-[#5C574F]">
+                    Fulfillment Status:{' '}
+                    <span className="text-[#0D261F] font-semibold">{invoiceOrder.orderStatus}</span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Customer & Payment Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+                <div className="p-4 bg-[#FAF7F2] border border-black/10 space-y-1.5">
+                  <p className="text-[11px] uppercase tracking-[0.14em] font-semibold text-[#6B655C]">
+                    Billed & Shipped To
+                  </p>
+                  <p className="text-sm font-semibold text-[#1C1A17]">
+                    {invoiceOrder.customerName}
+                  </p>
+                  <p className="text-[#47423B] leading-relaxed">
+                    {invoiceOrder.shippingAddress}
+                    <br />
+                    {invoiceOrder.city}, {invoiceOrder.state} – {invoiceOrder.pincode}
+                  </p>
+                  <p className="text-[#47423B] pt-1">
+                    Phone: <span className="font-medium text-[#1C1A17] tabular-nums">{invoiceOrder.customerPhone}</span>
+                  </p>
+                  <p className="text-[#47423B]">
+                    Email: <span className="font-medium text-[#1C1A17]">{invoiceOrder.customerEmail}</span>
+                  </p>
+                </div>
+
+                <div className="p-4 bg-[#FAF7F2] border border-black/10 space-y-1.5">
+                  <p className="text-[11px] uppercase tracking-[0.14em] font-semibold text-[#6B655C]">
+                    Payment & Transaction Reference
+                  </p>
+                  <p className="text-[#47423B]">
+                    Gateway:{' '}
+                    <span className="font-medium text-[#1C1A17]">
+                      Razorpay ({invoiceOrder.paymentMethod === 'razorpay' ? 'Live Payment' : 'Verified Test Mode'})
+                    </span>
+                  </p>
+                  <p className="text-[#47423B]">
+                    Verification Status:{' '}
+                    <span className="font-semibold text-[#0D261F] uppercase">
+                      {invoiceOrder.paymentStatus}
+                    </span>
+                  </p>
+                  <p className="text-[#47423B] break-all">
+                    Payment ID:{' '}
+                    <span className="font-medium text-[#1C1A17] tabular-nums">
+                      {invoiceOrder.razorpayPaymentId}
+                    </span>
+                  </p>
+                  <p className="text-[#47423B] break-all">
+                    Gateway Order ID:{' '}
+                    <span className="font-medium text-[#1C1A17] tabular-nums">
+                      {invoiceOrder.razorpayOrderId}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Itemized Line Items */}
+              <div className="border border-black/12 overflow-hidden">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#0D261F] text-[#FAF7F2]">
+                      <th className="py-3 px-4 font-medium w-10">#</th>
+                      <th className="py-3 px-4 font-medium">Piece / Edition Description</th>
+                      <th className="py-3 px-4 font-medium text-center w-20">Qty</th>
+                      <th className="py-3 px-4 font-medium text-right w-28">Unit Price</th>
+                      <th className="py-3 px-4 font-medium text-right w-32">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/10">
+                    {invoiceOrder.items.map((item, idx) => (
+                      <tr key={`${item.productId}-${idx}`}>
+                        <td className="py-3 px-4 text-[#6B655C] tabular-nums">{idx + 1}</td>
+                        <td className="py-3 px-4 font-medium text-[#1C1A17]">{item.title}</td>
+                        <td className="py-3 px-4 text-center tabular-nums">{item.qty}</td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          {formatINR(item.price)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold tabular-nums">
+                          {formatINR(item.price * item.qty)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Invoice Totals */}
+              <div className="flex justify-end">
+                <div className="w-full sm:w-72 space-y-2 text-xs">
+                  <div className="flex justify-between text-[#5C574F]">
+                    <span>Items Subtotal</span>
+                    <span className="tabular-nums font-medium text-[#1C1A17]">
+                      {formatINR(
+                        invoiceOrder.items.reduce((sum, item) => sum + item.price * item.qty, 0)
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#5C574F]">
+                    <span>Cushioned Packing & Delivery</span>
+                    <span className="tabular-nums font-medium text-[#0D261F]">Free (₹0)</span>
+                  </div>
+                  <div className="pt-2.5 border-t border-black/15 flex justify-between items-baseline text-sm font-semibold text-[#1C1A17]">
+                    <span>Grand Total Paid (INR)</span>
+                    <span className="text-base text-[#0D261F] tabular-nums">
+                      {formatINR(invoiceOrder.totalAmount)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Declaration Footer */}
+              <div className="pt-6 border-t border-black/12 text-[11px] text-[#6B655C] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p>
+                  Handcrafted in Muzaffarnagar, Uttar Pradesh · Packed in multi-layer cushioned box.
+                </p>
+                <p>Verified digital bill · vrindart.in</p>
+              </div>
             </div>
           </div>
         </div>

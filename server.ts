@@ -30,6 +30,33 @@ function loadFirebaseConfig(): FirebaseAppletConfig | null {
 const firebaseConfig = loadFirebaseConfig();
 const PORT = Number(process.env.PORT || 3000);
 const SANDBOX_SIGNING_SECRET = crypto.randomBytes(32).toString('hex');
+const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{4,120}$/;
+const SAFE_HEX_SIG_REGEX = /^[a-fA-F0-9]{32,200}$/;
+
+interface SandboxOrderEntry {
+  uid: string;
+  amountPaise: number;
+  expiresAt: number;
+}
+const sandboxOrders = new Map<string, SandboxOrderEntry>();
+
+function trackSandboxOrder(orderId: string, uid: string, amountPaise: number): void {
+  const now = Date.now();
+  for (const [key, entry] of sandboxOrders.entries()) {
+    if (entry.expiresAt <= now) {
+      sandboxOrders.delete(key);
+    }
+  }
+  if (sandboxOrders.size >= 500) {
+    const oldestKey = sandboxOrders.keys().next().value;
+    if (oldestKey) sandboxOrders.delete(oldestKey);
+  }
+  sandboxOrders.set(orderId, {
+    uid,
+    amountPaise,
+    expiresAt: now + 60 * 60 * 1000,
+  });
+}
 
 const SEED_CATALOG_FALLBACK: Record<string, { price: number; stock: number }> = {
   'white-cement-ganesh-lakshmi-set': { price: 1299, stock: 24 },
@@ -190,20 +217,32 @@ function buildAllowedOrigins(): Set<string> {
 
 const allowedOrigins = buildAllowedOrigins();
 
+function applySecurityHeaders(_req: Request, res: Response, next: NextFunction): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+}
+
 function applyStrictCors(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader('Cache-Control', 'no-store');
   const origin = req.headers.origin;
-  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim();
 
   if (origin) {
+    const normalizedOrigin = origin.replace(/\/+$/, '');
     let originHost = '';
     try {
-      originHost = new URL(origin).host;
+      originHost = new URL(normalizedOrigin).host;
     } catch {
       originHost = '';
     }
     const isSameHost = Boolean(hostHeader && originHost === hostHeader);
-    if (allowedOrigins.has(origin) || isSameHost) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
+    if (allowedOrigins.has(normalizedOrigin) || isSameHost) {
+      res.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -234,7 +273,13 @@ function readFirestoreNumber(field: { integerValue?: string; doubleValue?: numbe
   return NaN;
 }
 
-async function fetchAuthoritativeProduct(productId: string): Promise<{ price: number; stock: number } | null> {
+function readFirestoreString(field: { stringValue?: string } | undefined): string {
+  return typeof field?.stringValue === 'string' ? field.stringValue : '';
+}
+
+async function fetchAuthoritativeProduct(
+  productId: string
+): Promise<{ price: number; stock: number; title?: string } | null> {
   if (!firebaseConfig?.projectId) return null;
   const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
   const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -252,14 +297,16 @@ async function fetchAuthoritativeProduct(productId: string): Promise<{ price: nu
     fields?: {
       price?: { integerValue?: string; doubleValue?: number };
       stock?: { integerValue?: string; doubleValue?: number };
+      title?: { stringValue?: string };
     };
   };
   const price = readFirestoreNumber(docData.fields?.price);
   const stock = readFirestoreNumber(docData.fields?.stock);
+  const title = readFirestoreString(docData.fields?.title);
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
     throw new Error('Catalog product metadata is invalid.');
   }
-  return { price, stock };
+  return { price, stock, title: title || undefined };
 }
 
 async function isFirestoreCatalogEmpty(): Promise<boolean> {
@@ -282,49 +329,60 @@ async function computeVerifiedTotalINR(
   }
 
   let emptyCatalogChecked: boolean | null = null;
-
+  const aggregatedQty = new Map<string, number>();
+  const productCache = new Map<string, { price: number; stock: number; title?: string }>();
   const sanitized: CartItemPayload[] = [];
+
   for (const item of items) {
-    if (!item || typeof item !== 'object') {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new Error('Invalid cart item entry.');
     }
     const raw = item as Record<string, unknown>;
     const productId = typeof raw.productId === 'string' ? raw.productId.trim() : '';
-    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    const clientTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
     const qty = Number(raw.qty);
 
     if (!productId || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
       throw new Error('Invalid product identifier.');
     }
-    if (!title || title.length > 140) {
+    if (!clientTitle || clientTitle.length > 140) {
       throw new Error('Invalid product title.');
     }
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
       throw new Error('Item quantity must be between 1 and 99.');
     }
 
-    let authoritative = await fetchAuthoritativeProduct(productId);
+    let authoritative = productCache.get(productId) || null;
     if (!authoritative) {
-      if (emptyCatalogChecked === null) {
-        emptyCatalogChecked = await isFirestoreCatalogEmpty();
+      authoritative = await fetchAuthoritativeProduct(productId);
+      if (!authoritative) {
+        if (emptyCatalogChecked === null) {
+          emptyCatalogChecked = await isFirestoreCatalogEmpty();
+        }
+        if (emptyCatalogChecked && SEED_CATALOG_FALLBACK[productId]) {
+          authoritative = SEED_CATALOG_FALLBACK[productId];
+        } else {
+          throw new Error(`Product "${clientTitle}" is no longer available in the catalog.`);
+        }
       }
-      if (emptyCatalogChecked && SEED_CATALOG_FALLBACK[productId]) {
-        authoritative = SEED_CATALOG_FALLBACK[productId];
-      } else {
-        throw new Error(`Product "${title}" is no longer available in the catalog.`);
-      }
+      productCache.set(productId, authoritative);
     }
 
+    const totalQtyForProduct = (aggregatedQty.get(productId) || 0) + qty;
+    aggregatedQty.set(productId, totalQtyForProduct);
+
     if (authoritative.stock <= 0) {
-      throw new Error(`"${title}" is currently out of stock.`);
+      throw new Error(`"${authoritative.title || clientTitle}" is currently out of stock.`);
     }
-    if (qty > authoritative.stock) {
-      throw new Error(`Only ${authoritative.stock} unit(s) of "${title}" are currently in stock.`);
+    if (totalQtyForProduct > authoritative.stock || totalQtyForProduct > 99) {
+      throw new Error(
+        `Only ${authoritative.stock} unit(s) of "${authoritative.title || clientTitle}" are currently in stock.`
+      );
     }
 
     sanitized.push({
       productId,
-      title,
+      title: (authoritative.title || clientTitle).slice(0, 140),
       qty,
       price: Math.round(authoritative.price),
     });
@@ -338,7 +396,9 @@ async function computeVerifiedTotalINR(
 
 async function createServer(): Promise<void> {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(applySecurityHeaders);
   app.use(express.json({ limit: '64kb' }));
 
   app.use('/api', applyStrictCors);
@@ -362,7 +422,12 @@ async function createServer(): Promise<void> {
 
   app.post('/api/create-order', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { items } = req.body as { items?: unknown };
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'Invalid request payload.' });
+        return;
+      }
+      const { items } = body as { items?: unknown };
       const { subtotal, shipping, total } = await computeVerifiedTotalINR(items);
       const amountPaise = Math.round(total * 100);
       const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -391,13 +456,10 @@ async function createServer(): Promise<void> {
         });
 
         if (!rzpResp.ok) {
-          const errText = await rzpResp.text();
-          const keyHint = `${keyId.slice(0, 14)}... (len ${keyId.length})`;
-          const secretHint = keySecret.startsWith('rzp_')
-            ? 'RAZORPAY_KEY_SECRET appears to contain a Key ID (starts with rzp_) instead of the Secret'
-            : `secret len ${keySecret.length}`;
+          console.error(`Razorpay order creation rejected with HTTP ${rzpResp.status}`);
           res.status(502).json({
-            error: `Razorpay order creation failed [${keyHint}, ${secretHint}]: ${errText}`,
+            error:
+              'Payment gateway order creation failed. Please verify payment gateway configuration or try again.',
           });
           return;
         }
@@ -424,6 +486,8 @@ async function createServer(): Promise<void> {
         .update(`${sandboxOrderId}|${sandboxPaymentId}`)
         .digest('hex');
 
+      trackSandboxOrder(sandboxOrderId, req.authUser!.uid, amountPaise);
+
       res.json({
         mode: 'razorpay_test',
         orderId: sandboxOrderId,
@@ -444,19 +508,36 @@ async function createServer(): Promise<void> {
 
   app.post('/api/verify-payment', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const body = req.body as {
-        razorpay_order_id?: string;
-        razorpay_payment_id?: string;
-        razorpay_signature?: string;
-        mode?: string;
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ verified: false, error: 'Invalid verification payload.' });
+        return;
+      }
+
+      const {
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature,
+        mode,
+        items,
+      } = body as {
+        razorpay_order_id?: unknown;
+        razorpay_payment_id?: unknown;
+        razorpay_signature?: unknown;
+        mode?: unknown;
+        items?: unknown;
       };
 
-      const orderId = typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
-      const paymentId = typeof body.razorpay_payment_id === 'string' ? body.razorpay_payment_id.trim() : '';
-      const signature = typeof body.razorpay_signature === 'string' ? body.razorpay_signature.trim() : '';
+      const orderId = typeof razorpay_order_id === 'string' ? razorpay_order_id.trim() : '';
+      const paymentId = typeof razorpay_payment_id === 'string' ? razorpay_payment_id.trim() : '';
+      const signature = typeof razorpay_signature === 'string' ? razorpay_signature.trim() : '';
 
-      if (!orderId || !paymentId || !signature) {
-        res.status(400).json({ error: 'Missing Razorpay verification parameters.' });
+      if (
+        !SAFE_ID_REGEX.test(orderId) ||
+        !SAFE_ID_REGEX.test(paymentId) ||
+        !SAFE_HEX_SIG_REGEX.test(signature)
+      ) {
+        res.status(400).json({ verified: false, error: 'Invalid Razorpay verification parameters.' });
         return;
       }
 
@@ -464,24 +545,114 @@ async function createServer(): Promise<void> {
       const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
       const liveConfigured = Boolean(keyId && keySecret);
 
-      if (liveConfigured && body.mode === 'razorpay_test') {
+      if (liveConfigured && mode === 'razorpay_test') {
         res.status(400).json({ verified: false, error: 'Live Razorpay verification is enforced.' });
         return;
       }
 
-      const secretToUse = liveConfigured ? (keySecret as string) : SANDBOX_SIGNING_SECRET;
+      const secretToUse = liveConfigured ? keySecret : SANDBOX_SIGNING_SECRET;
 
       const expectedSignature = crypto
         .createHmac('sha256', secretToUse)
         .update(`${orderId}|${paymentId}`)
         .digest('hex');
 
-      const sigBuf = Buffer.from(signature, 'utf8');
-      const expBuf = Buffer.from(expectedSignature, 'utf8');
+      const sigBuf = Buffer.from(signature.toLowerCase(), 'utf8');
+      const expBuf = Buffer.from(expectedSignature.toLowerCase(), 'utf8');
 
       if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
         res.status(400).json({ verified: false, error: 'Payment signature verification failed.' });
         return;
+      }
+
+      let verifiedAmountINR: number | undefined;
+      let verifiedItems: CartItemPayload[] | undefined;
+
+      if (items !== undefined) {
+        const computed = await computeVerifiedTotalINR(items);
+        verifiedAmountINR = computed.total;
+        verifiedItems = computed.items;
+      }
+
+      if (liveConfigured) {
+        const authString = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+        const [orderResp, paymentResp] = await Promise.all([
+          fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
+            headers: { Authorization: `Basic ${authString}` },
+          }),
+          fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+            headers: { Authorization: `Basic ${authString}` },
+          }),
+        ]);
+
+        if (!orderResp.ok || !paymentResp.ok) {
+          res.status(502).json({
+            verified: false,
+            error: 'Unable to confirm transaction details with Razorpay gateway.',
+          });
+          return;
+        }
+
+        const rzpOrder = (await orderResp.json()) as {
+          id?: string;
+          amount?: number;
+          currency?: string;
+          notes?: { uid?: string };
+        };
+        const rzpPayment = (await paymentResp.json()) as {
+          id?: string;
+          order_id?: string;
+          amount?: number;
+          currency?: string;
+          status?: string;
+        };
+
+        if (
+          rzpOrder.id !== orderId ||
+          rzpOrder.currency !== 'INR' ||
+          rzpOrder.notes?.uid !== req.authUser?.uid ||
+          rzpPayment.order_id !== orderId ||
+          rzpPayment.currency !== 'INR' ||
+          rzpPayment.amount !== rzpOrder.amount ||
+          (rzpPayment.status !== 'captured' && rzpPayment.status !== 'authorized')
+        ) {
+          res.status(400).json({
+            verified: false,
+            error: 'Payment transaction details do not match your account or order.',
+          });
+          return;
+        }
+
+        const rzpAmountINR = Math.round(Number(rzpOrder.amount || 0) / 100);
+        if (verifiedAmountINR !== undefined && rzpAmountINR !== verifiedAmountINR) {
+          res.status(400).json({
+            verified: false,
+            error: 'Paid amount does not match authoritative catalog pricing.',
+          });
+          return;
+        }
+        verifiedAmountINR = rzpAmountINR;
+      } else {
+        const sandboxEntry = sandboxOrders.get(orderId);
+        if (!sandboxEntry || sandboxEntry.uid !== req.authUser?.uid) {
+          res.status(400).json({
+            verified: false,
+            error: 'Sandbox order session expired or belongs to another account.',
+          });
+          return;
+        }
+        if (
+          verifiedAmountINR !== undefined &&
+          sandboxEntry.amountPaise !== Math.round(verifiedAmountINR * 100)
+        ) {
+          res.status(400).json({
+            verified: false,
+            error: 'Sandbox order total does not match authoritative catalog pricing.',
+          });
+          return;
+        }
+        verifiedAmountINR = Math.round(sandboxEntry.amountPaise / 100);
+        sandboxOrders.delete(orderId);
       }
 
       res.json({
@@ -490,6 +661,8 @@ async function createServer(): Promise<void> {
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
         razorpaySignature: signature,
+        verifiedAmountINR,
+        verifiedItems,
         verifiedByUid: req.authUser?.uid,
       });
     } catch (err) {

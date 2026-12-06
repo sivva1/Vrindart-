@@ -51,11 +51,22 @@
 }
 
 @media print {
-  header, footer, nav, button {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  header, footer, nav, button, .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
+    color: #1C1A17 !important;
+  }
+  .print-invoice-sheet {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    border: none !important;
+    box-shadow: none !important;
   }
 }
 

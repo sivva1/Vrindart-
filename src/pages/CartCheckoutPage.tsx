@@ -122,9 +122,27 @@ export function CartCheckoutPage() {
     razorpayPaymentId: string;
     razorpaySignature: string;
     paymentMethod: 'razorpay' | 'razorpay_test';
+    verifiedAmountINR?: number;
+    verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
   }) => {
     if (!user) return;
     const orderDocId = `vrd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const authoritativeItems =
+      verification.verifiedItems && verification.verifiedItems.length > 0
+        ? verification.verifiedItems
+        : cart.slice(0, 25).map((item) => ({
+            productId: item.productId.slice(0, 128),
+            title: item.title.slice(0, 140),
+            qty: item.qty,
+            price: item.price,
+          }));
+    const authoritativeTotal =
+      typeof verification.verifiedAmountINR === 'number' &&
+      Number.isFinite(verification.verifiedAmountINR) &&
+      verification.verifiedAmountINR >= 1
+        ? verification.verifiedAmountINR
+        : totalAmount;
+
     const orderPayload = {
       userId: user.uid,
       customerName: customerName.trim().slice(0, 120),
@@ -134,13 +152,8 @@ export function CartCheckoutPage() {
       city: city.trim().slice(0, 80),
       state: stateName.trim().slice(0, 80),
       pincode: pincode.trim().slice(0, 20),
-      items: cart.slice(0, 25).map((item) => ({
-        productId: item.productId.slice(0, 128),
-        title: item.title.slice(0, 140),
-        qty: item.qty,
-        price: item.price,
-      })),
-      totalAmount,
+      items: authoritativeItems,
+      totalAmount: authoritativeTotal,
       currency: 'INR' as const,
       paymentMethod: verification.paymentMethod,
       paymentStatus: 'verified' as const,
@@ -179,7 +192,14 @@ export function CartCheckoutPage() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        items: cart.map((c) => ({
+          productId: c.productId,
+          title: c.title,
+          qty: c.qty,
+        })),
+      }),
     });
     const data = await parseApiJson<{
       verified?: boolean;
@@ -187,6 +207,8 @@ export function CartCheckoutPage() {
       razorpayOrderId?: string;
       razorpayPaymentId?: string;
       razorpaySignature?: string;
+      verifiedAmountINR?: number;
+      verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
     }>(resp);
 
     if (!resp.ok || !data.verified) {
@@ -198,6 +220,8 @@ export function CartCheckoutPage() {
       razorpayPaymentId: data.razorpayPaymentId || payload.razorpay_payment_id,
       razorpaySignature: data.razorpaySignature || payload.razorpay_signature,
       paymentMethod: payload.mode,
+      verifiedAmountINR: data.verifiedAmountINR,
+      verifiedItems: data.verifiedItems,
     });
   };
 
@@ -373,7 +397,23 @@ export function CartCheckoutPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div className="space-y-2 border-b border-black/8 pb-4 text-xs">
+            <p className="font-semibold uppercase tracking-[0.12em] text-[#6B655C]">
+              Ordered Pieces
+            </p>
+            {confirmedOrder.items.map((item, idx) => (
+              <div key={`${item.productId}-${idx}`} className="flex justify-between gap-4 text-sm text-[#1C1A17]">
+                <span>
+                  {item.title} × {item.qty}
+                </span>
+                <span className="tabular-nums font-medium">
+                  {formatINR(item.price * item.qty)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-3 pt-2 print:hidden">
             <button
               type="button"
               onClick={() => navigate({ page: 'auth' })}

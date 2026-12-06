@@ -155,7 +155,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const saved = localStorage.getItem(CART_STORAGE_KEY);
       if (!saved) return [];
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (item): item is CartItem =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof item.productId === 'string' &&
+            /^[a-zA-Z0-9_-]{1,128}$/.test(item.productId) &&
+            typeof item.title === 'string' &&
+            item.title.trim().length > 0 &&
+            Number.isInteger(item.qty) &&
+            item.qty >= 1 &&
+            item.qty <= 99 &&
+            typeof item.price === 'number' &&
+            Number.isFinite(item.price) &&
+            item.price > 0
+        )
+        .slice(0, 25)
+        .map((item) => ({
+          ...item,
+          title: item.title.trim().slice(0, 140),
+          imageUrl: sanitizeImageUrl(item.imageUrl) || '',
+        }));
     } catch {
       return [];
     }
@@ -166,7 +188,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const saved = localStorage.getItem(SAVED_STORAGE_KEY);
       if (!saved) return [];
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+      return Array.isArray(parsed)
+        ? parsed
+            .filter((id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+            .slice(0, 100)
+        : [];
     } catch {
       return [];
     }

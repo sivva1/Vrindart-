@@ -49,6 +49,13 @@ service cloud.firestore {
       );
     }
 
+    function isValidImageUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 1000 &&
+        url.matches('^(https?://|/assets/|/src/assets/).+');
+    }
+
     // Validation blueprint: Product
     function isValidProduct(data) {
       return data.keys().hasAll([
@@ -69,15 +76,11 @@ service cloud.firestore {
       data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
       data.dimensions is string && data.dimensions.size() >= 2 && data.dimensions.size() <= 200 &&
       data.care is string && data.care.size() >= 2 && data.care.size() <= 500 &&
-      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1000 &&
+      isValidImageUrl(data.imageUrl) &&
       (!('galleryImages' in data) || (
         data.galleryImages is list &&
         data.galleryImages.size() <= 8 &&
-        (data.galleryImages.size() == 0 || (
-          data.galleryImages[0] is string &&
-          data.galleryImages[0].size() >= 1 &&
-          data.galleryImages[0].size() <= 1000
-        ))
+        (data.galleryImages.size() == 0 || isValidImageUrl(data.galleryImages[0]))
       )) &&
       data.artisanOrigin is string && data.artisanOrigin.size() >= 2 && data.artisanOrigin.size() <= 120 &&
       data.featured is bool &&
@@ -135,15 +138,20 @@ service cloud.firestore {
       data.items[0].productId is string && data.items[0].productId.size() >= 1 && data.items[0].productId.size() <= 128 &&
       data.items[0].title is string && data.items[0].title.size() >= 1 && data.items[0].title.size() <= 140 &&
       data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 99 &&
-      data.items[0].price is number && data.items[0].price > 0 &&
-      data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000 &&
+      data.items[0].price is number && data.items[0].price >= 1 &&
+      data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 100000000 &&
       data.currency == 'INR' &&
       data.paymentMethod in ['razorpay', 'razorpay_test'] &&
       data.paymentStatus in ['verified', 'pending_verification'] &&
       data.orderStatus in ['Confirmed', 'Crafting & Packing', 'Shipped', 'Delivered'] &&
-      data.razorpayOrderId is string && data.razorpayOrderId.size() >= 4 && data.razorpayOrderId.size() <= 120 &&
-      data.razorpayPaymentId is string && data.razorpayPaymentId.size() >= 4 && data.razorpayPaymentId.size() <= 120 &&
-      (!('razorpaySignature' in data) || (data.razorpaySignature is string && data.razorpaySignature.size() <= 200)) &&
+      isValidId(data.razorpayOrderId) && data.razorpayOrderId.size() >= 4 && data.razorpayOrderId.size() <= 120 &&
+      isValidId(data.razorpayPaymentId) && data.razorpayPaymentId.size() >= 4 && data.razorpayPaymentId.size() <= 120 &&
+      (!('razorpaySignature' in data) || (
+        data.razorpaySignature is string &&
+        data.razorpaySignature.size() >= 32 &&
+        data.razorpaySignature.size() <= 200 &&
+        data.razorpaySignature.matches('^[a-fA-F0-9]+$')
+      )) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -189,6 +197,7 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidUser(incoming()) &&
         incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
         incoming().role == 'customer' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -226,6 +235,8 @@ service cloud.firestore {
         isValidId(orderId) &&
         isValidOrder(incoming()) &&
         incoming().userId == request.auth.uid &&
+        incoming().paymentStatus == 'verified' &&
+        'razorpaySignature' in incoming() &&
         incoming().orderStatus == 'Confirmed' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
