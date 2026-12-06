@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { LogOut, Mail, Package, Shield, UserCheck } from 'lucide-react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { LogOut, Mail, Package, Shield, Star, UserCheck, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp } from '../lib/format';
 import { lookupIndianPincode } from '../lib/pincode';
-import { ORDER_STATUSES, type OrderRecord } from '../types';
+import { ORDER_STATUSES, type ProductReview } from '../types';
+
+interface ReviewModalTarget {
+  orderId: string;
+  itemIndex: number;
+  productId: string;
+  productTitle: string;
+  existingReview: ProductReview | null;
+}
 
 export function AuthAccountPage() {
   const {
@@ -13,12 +19,16 @@ export function AuthAccountPage() {
     authReady,
     isAdmin,
     userProfile,
+    userOrders,
+    reviews,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
     logout,
     saveUserProfile,
+    submitVerifiedReview,
     navigate,
+    showToast,
   } = useStore();
 
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -26,9 +36,6 @@ export function AuthAccountPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
 
   const [profileForm, setProfileForm] = useState({
     displayName: '',
@@ -39,6 +46,12 @@ export function AuthAccountPage() {
     pincode: '',
   });
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const [reviewTarget, setReviewTarget] = useState<ReviewModalTarget | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   useEffect(() => {
     if (userProfile) {
@@ -53,35 +66,45 @@ export function AuthAccountPage() {
     }
   }, [userProfile]);
 
-  useEffect(() => {
-    if (!authReady || !user || !user.emailVerified) {
-      setOrders([]);
-      return;
+  const openReviewModal = (target: ReviewModalTarget) => {
+    setReviewTarget(target);
+    if (target.existingReview) {
+      setReviewRating(target.existingReview.rating);
+      setReviewTitle(target.existingReview.title);
+      setReviewComment(target.existingReview.comment);
+    } else {
+      setReviewRating(5);
+      setReviewTitle('');
+      setReviewComment('');
     }
-    setOrdersLoading(true);
-    const q = query(collection(db, 'orders'), where('userId', '==', user.uid), limit(100));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const list: OrderRecord[] = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...(docSnap.data() as Omit<OrderRecord, 'id'>),
-        }));
-        list.sort((a, b) => {
-          const aSec = (a.createdAt as { seconds?: number })?.seconds || 0;
-          const bSec = (b.createdAt as { seconds?: number })?.seconds || 0;
-          return bSec - aSec;
-        });
-        setOrders(list);
-        setOrdersLoading(false);
-      },
-      (error) => {
-        setOrdersLoading(false);
-        handleFirestoreError(error, OperationType.LIST, 'orders');
-      }
-    );
-    return () => unsubscribe();
-  }, [authReady, user]);
+  };
+
+  const handleReviewModalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget) return;
+    setSubmittingReview(true);
+    try {
+      await submitVerifiedReview({
+        productId: reviewTarget.productId,
+        orderId: reviewTarget.orderId,
+        itemIndex: reviewTarget.itemIndex,
+        rating: reviewRating,
+        title: reviewTitle,
+        comment: reviewComment,
+        reviewerName:
+          profileForm.displayName.trim() ||
+          userProfile?.displayName ||
+          user?.displayName ||
+          'Verified Patron',
+        reviewerCity: profileForm.city.trim() || userProfile?.city || '',
+      });
+      setReviewTarget(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save review.', 'error');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -383,12 +406,7 @@ export function AuthAccountPage() {
         <section className="lg:col-span-7 space-y-5">
           <h2 className="font-serif text-xl font-medium text-[#1C1A17]">Your Orders</h2>
 
-          {ordersLoading ? (
-            <div className="space-y-4">
-              <div className="h-28 skeleton-shimmer border border-black/6" />
-              <div className="h-28 skeleton-shimmer border border-black/6" />
-            </div>
-          ) : orders.length === 0 ? (
+          {userOrders.length === 0 ? (
             <div className="bg-white border border-black/8 p-10 text-center">
               <Package className="w-8 h-8 text-[#C5A059] mx-auto mb-3 stroke-[1.3]" />
               <p className="font-serif text-lg text-[#1C1A17]">No orders placed yet</p>
@@ -405,7 +423,7 @@ export function AuthAccountPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {orders.map((order) => {
+              {userOrders.map((order) => {
                 const currentStep = Math.max(0, ORDER_STATUSES.indexOf(order.orderStatus));
                 return (
                 <article
@@ -448,17 +466,45 @@ export function AuthAccountPage() {
                     })}
                   </div>
 
-                  <ul className="space-y-1.5 text-sm text-[#1C1A17]">
-                    {order.items.map((item, idx) => (
-                      <li key={idx} className="flex justify-between gap-4">
-                        <span>
-                          {item.title} × {item.qty}
-                        </span>
-                        <span className="tabular-nums font-medium">
-                          {formatINR(item.price * item.qty)}
-                        </span>
-                      </li>
-                    ))}
+                  <ul className="space-y-2 text-sm text-[#1C1A17]">
+                    {order.items.map((item, idx) => {
+                      const reviewId = `${order.id}_${idx}`;
+                      const existingReview = reviews.find((r) => r.id === reviewId) || null;
+                      return (
+                        <li key={idx} className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="truncate">
+                              {item.title} × {item.qty}
+                            </span>
+                            {order.paymentStatus === 'verified' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openReviewModal({
+                                    orderId: order.id,
+                                    itemIndex: idx,
+                                    productId: item.productId,
+                                    productTitle: item.title,
+                                    existingReview,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#C5A059]/60 bg-[#FAF7F2] text-[11px] font-medium text-[#0D261F] hover:bg-[#F2ECE1] transition-colors shrink-0"
+                              >
+                                <Star className="w-3 h-3 fill-[#C5A059] text-[#C5A059]" />
+                                <span>
+                                  {existingReview
+                                    ? `Rated ${existingReview.rating}/5 · Edit`
+                                    : 'Rate Piece'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                          <span className="tabular-nums font-medium">
+                            {formatINR(item.price * item.qty)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
 
                   <div className="pt-3 border-t border-black/8 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B655C]">
@@ -487,6 +533,120 @@ export function AuthAccountPage() {
           )}
         </section>
       </div>
+
+      {/* Verified Purchase Rating Modal */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setReviewTarget(null)}
+            className="fixed inset-0 bg-[#0D261F]/55 backdrop-blur-[2px]"
+          />
+          <form
+            onSubmit={handleReviewModalSubmit}
+            className="relative z-10 max-w-md w-full bg-[#FAF7F2] border border-black/15 p-6 sm:p-7 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-black/10">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-[#8E6F36]">
+                  Verified Buyer Rating
+                </p>
+                <h3 className="font-serif text-xl font-medium text-[#1C1A17] mt-0.5">
+                  {reviewTarget.productTitle}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                aria-label="Close rating modal"
+                className="p-1 text-[#5C574F]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                Select Star Rating
+              </label>
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    aria-label={`Rate ${star} stars`}
+                    className="p-1 transition-transform hover:scale-110"
+                  >
+                    <Star
+                      className={`w-6 h-6 ${
+                        star <= reviewRating
+                          ? 'fill-[#C5A059] text-[#C5A059]'
+                          : 'text-black/20'
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="ml-2 text-xs font-medium text-[#1C1A17] tabular-nums">
+                  {reviewRating} / 5
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#47423B] mb-1">
+                Headline
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                value={reviewTitle}
+                onChange={(e) => setReviewTitle(e.target.value)}
+                placeholder="Beautiful white cement detailing"
+                className="w-full px-3 py-2 bg-white border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#47423B] mb-1">
+                Your Review
+              </label>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={1000}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="How was the idol sculpting quality and cushioned delivery?"
+                className="w-full px-3 py-2 bg-white border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="px-4 py-2 border border-black/15 text-xs text-[#47423B]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReview}
+                className="px-5 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] disabled:opacity-50"
+              >
+                {submittingReview
+                  ? 'Saving...'
+                  : reviewTarget.existingReview
+                  ? 'Update Rating'
+                  : 'Submit Rating'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }

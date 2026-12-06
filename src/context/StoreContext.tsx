@@ -14,12 +14,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -35,9 +37,12 @@ import { sanitizeImageUrl, slugifyProductId } from '../lib/format';
 import type {
   AppRoute,
   CartItem,
+  OrderRecord,
   OrderStatus,
   Product,
   ProductCategory,
+  ProductRatingSummary,
+  ProductReview,
   ToastMessage,
   UserProfile,
 } from '../types';
@@ -99,6 +104,17 @@ export interface ProductInput {
   featured: boolean;
 }
 
+export interface ReviewSubmissionInput {
+  productId: string;
+  orderId: string;
+  itemIndex: number;
+  rating: number;
+  title: string;
+  comment: string;
+  reviewerName: string;
+  reviewerCity?: string;
+}
+
 interface StoreContextValue {
   route: AppRoute;
   navigate: (route: AppRoute) => void;
@@ -106,9 +122,12 @@ interface StoreContextValue {
   authReady: boolean;
   isAdmin: boolean;
   userProfile: UserProfile | null;
+  userOrders: OrderRecord[];
   products: Product[];
   productsLoading: boolean;
   catalogIsLive: boolean;
+  reviews: ProductReview[];
+  reviewStatsByProduct: Record<string, ProductRatingSummary>;
   cart: CartItem[];
   cartCount: number;
   cartSubtotal: number;
@@ -137,6 +156,8 @@ interface StoreContextValue {
   toggleProductStock: (product: Product, nextStock: number) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   updateOrderStatus: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
+  submitVerifiedReview: (input: ReviewSubmissionInput) => Promise<void>;
+  deleteVerifiedReview: (reviewId: string) => Promise<void>;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -146,9 +167,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [userOrders, setUserOrders] = useState<OrderRecord[]>([]);
 
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -311,6 +334,79 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    const reviewsQuery = query(
+      collection(db, 'reviews'),
+      orderBy('createdAt', 'desc'),
+      limit(200)
+    );
+    const unsubscribe = onSnapshot(
+      reviewsQuery,
+      (snapshot) => {
+        const loaded: ProductReview[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<ProductReview, 'id'>),
+        }));
+        setReviews(loaded);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'reviews');
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified) {
+      setUserOrders([]);
+      return;
+    }
+    const ordersQuery = query(
+      collection(db, 'orders'),
+      where('userId', '==', user.uid),
+      limit(50)
+    );
+    const unsubscribe = onSnapshot(
+      ordersQuery,
+      (snapshot) => {
+        const list: OrderRecord[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<OrderRecord, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const aSec = (a.createdAt as { seconds?: number })?.seconds || 0;
+          const bSec = (b.createdAt as { seconds?: number })?.seconds || 0;
+          return bSec - aSec;
+        });
+        setUserOrders(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'orders');
+      }
+    );
+    return () => unsubscribe();
+  }, [authReady, user]);
+
+  const reviewStatsByProduct = useMemo(() => {
+    const totals: Record<string, { sum: number; count: number }> = {};
+    for (const rev of reviews) {
+      if (!rev.productId || typeof rev.rating !== 'number') continue;
+      if (!totals[rev.productId]) {
+        totals[rev.productId] = { sum: 0, count: 0 };
+      }
+      totals[rev.productId].sum += rev.rating;
+      totals[rev.productId].count += 1;
+    }
+    const stats: Record<string, ProductRatingSummary> = {};
+    for (const [productId, { sum, count }] of Object.entries(totals)) {
+      stats[productId] = {
+        average: Number((sum / count).toFixed(1)),
+        count,
+      };
+    }
+    return stats;
+  }, [reviews]);
 
   const catalogIsLive = firestoreProducts.length > 0;
   const products = useMemo(
@@ -657,6 +753,86 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [isAdmin, showToast]
   );
 
+  const submitVerifiedReview = useCallback(
+    async (input: ReviewSubmissionInput) => {
+      if (!user || !user.emailVerified) {
+        throw new Error('Please sign in with a verified account to submit a review.');
+      }
+      const rating = Math.round(Number(input.rating));
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        throw new Error('Please select a rating between 1 and 5 stars.');
+      }
+      const cleanTitle = input.title.trim().slice(0, 100);
+      const cleanComment = input.comment.trim().slice(0, 1000);
+      const cleanName = input.reviewerName.trim().slice(0, 80);
+      const cleanCity = (input.reviewerCity || '').trim().slice(0, 60);
+
+      if (cleanName.length < 2) {
+        throw new Error('Please enter your display name (at least 2 characters).');
+      }
+      if (cleanTitle.length < 2) {
+        throw new Error('Please add a short headline for your review.');
+      }
+      if (cleanComment.length < 5) {
+        throw new Error('Please share a brief comment (at least 5 characters).');
+      }
+
+      const reviewId = `${input.orderId}_${input.itemIndex}`;
+      const reviewRef = doc(db, 'reviews', reviewId);
+      const path = `reviews/${reviewId}`;
+      const existingReview = reviews.find((r) => r.id === reviewId);
+
+      try {
+        if (existingReview) {
+          await updateDoc(reviewRef, {
+            rating,
+            title: cleanTitle,
+            comment: cleanComment,
+            reviewerName: cleanName,
+            reviewerCity: cleanCity,
+            updatedAt: serverTimestamp(),
+          });
+          showToast('Your verified review has been updated.', 'success');
+        } else {
+          await setDoc(reviewRef, {
+            productId: input.productId,
+            orderId: input.orderId,
+            itemIndex: input.itemIndex,
+            userId: user.uid,
+            reviewerName: cleanName,
+            reviewerCity: cleanCity,
+            rating,
+            title: cleanTitle,
+            comment: cleanComment,
+            verifiedPurchase: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          showToast('Thank you! Your verified buyer review is live.', 'success');
+        }
+      } catch (err) {
+        handleFirestoreError(err, existingReview ? OperationType.UPDATE : OperationType.CREATE, path);
+      }
+    },
+    [reviews, showToast, user]
+  );
+
+  const deleteVerifiedReview = useCallback(
+    async (reviewId: string) => {
+      if (!user || !user.emailVerified) {
+        throw new Error('Verified sign-in required.');
+      }
+      const path = `reviews/${reviewId}`;
+      try {
+        await deleteDoc(doc(db, 'reviews', reviewId));
+        showToast('Review removed.', 'info');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [showToast, user]
+  );
+
   const value: StoreContextValue = {
     route,
     navigate,
@@ -664,9 +840,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     authReady,
     isAdmin,
     userProfile,
+    userOrders,
     products,
     productsLoading,
     catalogIsLive,
+    reviews,
+    reviewStatsByProduct,
     cart,
     cartCount,
     cartSubtotal,
@@ -695,6 +874,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     toggleProductStock,
     deleteProduct,
     updateOrderStatus,
+    submitVerifiedReview,
+    deleteVerifiedReview,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

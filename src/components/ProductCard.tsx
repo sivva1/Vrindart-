@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart, Plus, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Plus, Sparkles, Star } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../lib/format';
 import type { Product } from '../types';
 
 export function ProductCard({ product }: { product: Product }) {
-  const { navigate, addToCart, isSaved, toggleSaved } = useStore();
+  const { navigate, addToCart, isSaved, toggleSaved, reviewStatsByProduct } = useStore();
   const [imgError, setImgError] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
 
@@ -16,6 +16,7 @@ export function ProductCard({ product }: { product: Product }) {
   const safeIndex = Math.min(slideIndex, Math.max(0, gallery.length - 1));
   const outOfStock = product.stock <= 0;
   const saved = isSaved(product.id);
+  const ratingStats = reviewStatsByProduct[product.id];
 
   return (
     <article className="group flex flex-col bg-white border border-black/6 transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(13,38,31,0.28)]">
@@ -141,10 +142,19 @@ export function ProductCard({ product }: { product: Product }) {
 
       <div className="p-5 flex flex-col flex-1 justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs text-[#6B655C] mb-1.5">
-            <span>{product.category}</span>
-            <span aria-hidden="true">·</span>
-            <span className="truncate">{product.artisanOrigin}</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-[#6B655C] mb-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="shrink-0">{product.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{product.artisanOrigin}</span>
+            </div>
+            {ratingStats && ratingStats.count > 0 && (
+              <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-semibold text-[#1C1A17] tabular-nums">
+                <Star className="w-3 h-3 fill-[#C5A059] text-[#C5A059]" />
+                <span>{ratingStats.average.toFixed(1)}</span>
+                <span className="text-[#6B655C] font-normal">({ratingStats.count})</span>
+              </span>
+            )}
           </div>
           <h3
             onClick={() => navigate({ page: 'product', id: product.id })}

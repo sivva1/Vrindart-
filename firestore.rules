@@ -156,6 +156,41 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: Verified Review
+    function isValidReview(data) {
+      return data.keys().hasAll([
+        'productId', 'orderId', 'itemIndex', 'userId',
+        'reviewerName', 'rating', 'title', 'comment',
+        'verifiedPurchase', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'productId', 'orderId', 'itemIndex', 'userId',
+        'reviewerName', 'reviewerCity', 'rating', 'title',
+        'comment', 'verifiedPurchase', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.productId) &&
+      isValidId(data.orderId) && data.orderId.size() >= 4 && data.orderId.size() <= 120 &&
+      data.itemIndex is int && data.itemIndex >= 0 && data.itemIndex < 25 &&
+      isValidId(data.userId) &&
+      data.reviewerName is string && data.reviewerName.size() >= 2 && data.reviewerName.size() <= 80 &&
+      (!('reviewerCity' in data) || (data.reviewerCity is string && data.reviewerCity.size() <= 60)) &&
+      data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+      data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1000 &&
+      data.verifiedPurchase == true &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isVerifiedPurchaseReview(reviewId, data) {
+      return exists(/databases/$(database)/documents/orders/$(data.orderId)) &&
+        get(/databases/$(database)/documents/orders/$(data.orderId)).data.userId == request.auth.uid &&
+        get(/databases/$(database)/documents/orders/$(data.orderId)).data.paymentStatus == 'verified' &&
+        data.itemIndex < get(/databases/$(database)/documents/orders/$(data.orderId)).data.items.size() &&
+        get(/databases/$(database)/documents/orders/$(data.orderId)).data.items[data.itemIndex].productId == data.productId &&
+        reviewId == data.orderId + '_' + string(data.itemIndex);
+    }
+
     // Admin registry (read-only lookup for UID-based admins; console-managed)
     match /admins/{adminId} {
       allow get: if isVerifiedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
@@ -256,6 +291,39 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+    }
+
+    // Verified buyer product reviews (strictly tied to verified order line items)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isVerifiedPurchaseReview(reviewId, incoming());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        isOwner(existing().userId) &&
+        incoming().userId == existing().userId &&
+        incoming().productId == existing().productId &&
+        incoming().orderId == existing().orderId &&
+        incoming().itemIndex == existing().itemIndex &&
+        incoming().verifiedPurchase == existing().verifiedPurchase &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'rating', 'title', 'comment', 'reviewerName', 'reviewerCity', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        (existing().userId == request.auth.uid || isAdmin());
     }
   }
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BadgeCheck,
   Edit3,
   Layers,
   Package,
@@ -8,6 +9,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -22,6 +24,7 @@ import {
   type OrderStatus,
   type Product,
   type ProductCategory,
+  type ProductReview,
 } from '../types';
 
 const EMPTY_FORM: ProductInput = {
@@ -56,6 +59,7 @@ export function AdminPage() {
     authReady,
     isAdmin,
     products,
+    reviews,
     catalogIsLive,
     signInWithGoogle,
     seedCatalogToFirestore,
@@ -64,10 +68,11 @@ export function AdminPage() {
     toggleProductStock,
     deleteProduct,
     updateOrderStatus,
+    deleteVerifiedReview,
     showToast,
   } = useStore();
 
-  const [tab, setTab] = useState<'products' | 'orders'>('products');
+  const [tab, setTab] = useState<'products' | 'orders' | 'reviews'>('products');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
@@ -78,6 +83,7 @@ export function AdminPage() {
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleteReviewTarget, setDeleteReviewTarget] = useState<ProductReview | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
@@ -301,6 +307,27 @@ export function AdminPage() {
               <Package className="w-4 h-4" />
               <span>Orders & Fulfillment</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('reviews')}
+              className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors ${
+                tab === 'reviews'
+                  ? 'bg-[#C5A059] text-[#0D261F]'
+                  : 'text-[#D5CFC4] hover:bg-white/8'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <Star className="w-4 h-4" />
+                <span>Patron Reviews</span>
+              </span>
+              <span
+                className={`text-xs tabular-nums ${
+                  tab === 'reviews' ? 'text-[#0D261F]' : 'text-[#D5CFC4]'
+                }`}
+              >
+                {reviews.length}
+              </span>
+            </button>
           </nav>
 
           {!catalogIsLive && (
@@ -472,7 +499,7 @@ export function AdminPage() {
                 </table>
               </div>
             </div>
-          ) : (
+          ) : tab === 'orders' ? (
             <div className="bg-white border border-black/8">
               <div className="px-6 py-5 border-b border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -587,6 +614,99 @@ export function AdminPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-white border border-black/8">
+              <div className="px-6 py-5 border-b border-black/8 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-serif text-xl font-medium text-[#1C1A17]">
+                    Verified Patron Reviews
+                  </h2>
+                  <p className="text-xs text-[#6B655C] mt-0.5">
+                    Every rating here is cryptographically tied to a verified Razorpay order. Remove
+                    spam or inappropriate submissions if needed.
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-[#0D261F] bg-[#FAF7F2] border border-black/10 px-3 py-1.5 tabular-nums">
+                  {reviews.length} Verified {reviews.length === 1 ? 'Review' : 'Reviews'}
+                </span>
+              </div>
+
+              {reviews.length === 0 ? (
+                <div className="p-12 text-center text-sm text-[#5C574F]">
+                  No verified customer ratings have been submitted yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-black/8">
+                  {reviews.map((rev) => {
+                    const matchedProduct = products.find((p) => p.id === rev.productId);
+                    return (
+                      <div
+                        key={rev.id}
+                        className="p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                      >
+                        <div className="space-y-2 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                            <span className="inline-flex items-center gap-0.5 text-[#C5A059]">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`w-3.5 h-3.5 ${
+                                    star <= rev.rating
+                                      ? 'fill-[#C5A059] text-[#C5A059]'
+                                      : 'text-[#D5CFC4]'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                            <span className="font-semibold text-[#1C1A17]">
+                              {rev.rating}/5
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[#0D261F] font-medium">
+                              <BadgeCheck className="w-3.5 h-3.5 text-[#8E6F36]" />
+                              <span>Verified Buyer</span>
+                            </span>
+                            <span className="text-[#6B655C]">
+                              Order #{rev.orderId.slice(-8).toUpperCase()}
+                            </span>
+                            <span className="text-[#6B655C]">
+                              {formatTimestamp(rev.createdAt)}
+                            </span>
+                          </div>
+
+                          <p className="text-xs font-medium text-[#8E6F36]">
+                            Piece: {matchedProduct ? matchedProduct.title : rev.productId}
+                          </p>
+
+                          <div>
+                            <h3 className="font-medium text-sm text-[#1C1A17]">
+                              {rev.title}
+                            </h3>
+                            <p className="text-sm text-[#47423B] leading-relaxed mt-1">
+                              {rev.comment}
+                            </p>
+                          </div>
+
+                          <p className="text-xs text-[#6B655C]">
+                            {rev.reviewerName}
+                            {rev.reviewerCity ? ` · ${rev.reviewerCity}` : ''}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteReviewTarget(rev)}
+                          aria-label={`Delete review by ${rev.reviewerName}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-black/12 text-xs text-[#787269] hover:text-[#8C2F2F] hover:border-[#8C2F2F] transition-colors shrink-0 self-start"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -934,6 +1054,44 @@ export function AdminPage() {
                 className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium"
               >
                 Delete Piece
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Delete Review Confirmation Modal */}
+      {deleteReviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
+          <div
+            onClick={() => setDeleteReviewTarget(null)}
+            className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 max-w-sm w-full bg-[#FAF7F2] border border-black/12 p-6 space-y-4 shadow-2xl">
+            <h3 className="font-serif text-xl font-medium text-[#1C1A17]">
+              Remove Review by {deleteReviewTarget.reviewerName}?
+            </h3>
+            <p className="text-sm text-[#5C574F]">
+              This permanently removes this verified review from public product pages.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteReviewTarget(null)}
+                className="px-4 py-2 border border-black/15 text-sm text-[#47423B]"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = deleteReviewTarget;
+                  setDeleteReviewTarget(null);
+                  await deleteVerifiedReview(target.id);
+                }}
+                className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium"
+              >
+                Remove Review
               </button>
             </div>
           </div>

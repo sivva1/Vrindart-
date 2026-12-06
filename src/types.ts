@@ -102,6 +102,27 @@ export interface OrderRecord {
   updatedAt?: unknown;
 }
 
+export interface ProductReview {
+  id: string;
+  productId: string;
+  orderId: string;
+  itemIndex: number;
+  userId: string;
+  reviewerName: string;
+  reviewerCity?: string;
+  rating: number;
+  title: string;
+  comment: string;
+  verifiedPurchase: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ProductRatingSummary {
+  average: number;
+  count: number;
+}
+
 export type AppRoute =
   | { page: 'home' }
   | { page: 'shop'; category?: string }

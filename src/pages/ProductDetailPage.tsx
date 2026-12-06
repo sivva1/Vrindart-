@@ -11,16 +11,32 @@ import {
   Package,
   Plus,
   ShieldCheck,
+  Star,
+  Trash2,
   Truck,
   ZoomIn,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatINR } from '../lib/format';
+import { formatINR, formatTimestamp } from '../lib/format';
 import { lookupIndianPincode } from '../lib/pincode';
 import { ProductCard } from '../components/ProductCard';
 
 export function ProductDetailPage({ productId }: { productId: string }) {
-  const { products, navigate, addToCart, isSaved, toggleSaved, userProfile } = useStore();
+  const {
+    products,
+    navigate,
+    addToCart,
+    isSaved,
+    toggleSaved,
+    user,
+    userProfile,
+    userOrders,
+    reviews,
+    reviewStatsByProduct,
+    submitVerifiedReview,
+    deleteVerifiedReview,
+    showToast,
+  } = useStore();
   const product = products.find((p) => p.id === productId) || products[0];
 
   const [qty, setQty] = useState(1);
@@ -33,6 +49,13 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     'dimensions'
   );
   const touchStartX = useRef<number | null>(null);
+
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewerName, setReviewerName] = useState('');
+  const [reviewerCity, setReviewerCity] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -47,10 +70,61 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     }
   }, [userProfile?.pincode, pinInput]);
 
+  useEffect(() => {
+    const defaultName = userProfile?.displayName || user?.displayName || '';
+    const defaultCity = userProfile?.city || '';
+    if (defaultName && !reviewerName) setReviewerName(defaultName);
+    if (defaultCity && !reviewerCity) setReviewerCity(defaultCity);
+  }, [userProfile?.displayName, userProfile?.city, user?.displayName, reviewerName, reviewerCity]);
+
   const pinLookup = useMemo(
     () => (checkedPin ? lookupIndianPincode(checkedPin) : null),
     [checkedPin]
   );
+
+  const productReviews = useMemo(
+    () => (product ? reviews.filter((r) => r.productId === product.id) : []),
+    [reviews, product]
+  );
+
+  const ratingStats = product ? reviewStatsByProduct[product.id] : undefined;
+
+  const ratingBreakdown = useMemo(() => {
+    const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    for (const r of productReviews) {
+      const rounded = Math.min(5, Math.max(1, Math.round(r.rating)));
+      counts[rounded] += 1;
+    }
+    return counts;
+  }, [productReviews]);
+
+  const verifiedPurchaseSlot = useMemo(() => {
+    if (!product || !user?.emailVerified) return null;
+    for (const ord of userOrders) {
+      if (ord.paymentStatus !== 'verified') continue;
+      const idx = ord.items.findIndex((i) => i.productId === product.id);
+      if (idx !== -1) {
+        const expectedReviewId = `${ord.id}_${idx}`;
+        const existingReview = productReviews.find((r) => r.id === expectedReviewId) || null;
+        return { orderId: ord.id, itemIndex: idx, existingReview };
+      }
+    }
+    return null;
+  }, [product, user?.emailVerified, userOrders, productReviews]);
+
+  useEffect(() => {
+    if (verifiedPurchaseSlot?.existingReview) {
+      setReviewRating(verifiedPurchaseSlot.existingReview.rating);
+      setReviewTitle(verifiedPurchaseSlot.existingReview.title);
+      setReviewComment(verifiedPurchaseSlot.existingReview.comment);
+      setReviewerName(verifiedPurchaseSlot.existingReview.reviewerName);
+      setReviewerCity(verifiedPurchaseSlot.existingReview.reviewerCity || '');
+    } else {
+      setReviewRating(5);
+      setReviewTitle('');
+      setReviewComment('');
+    }
+  }, [verifiedPurchaseSlot?.existingReview?.id, product?.id]);
 
   const companionProducts = useMemo(() => {
     if (!product) return [];
@@ -104,6 +178,28 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const handlePinCheck = (e: React.FormEvent) => {
     e.preventDefault();
     setCheckedPin(pinInput.trim());
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifiedPurchaseSlot) return;
+    setSubmittingReview(true);
+    try {
+      await submitVerifiedReview({
+        productId: product.id,
+        orderId: verifiedPurchaseSlot.orderId,
+        itemIndex: verifiedPurchaseSlot.itemIndex,
+        rating: reviewRating,
+        title: reviewTitle,
+        comment: reviewComment,
+        reviewerName,
+        reviewerCity,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save review.', 'error');
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   return (
@@ -298,6 +394,30 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 {product.title}
               </h1>
               <p className="mt-2 text-sm text-[#5C574F]">{product.subtitle}</p>
+
+              {ratingStats && ratingStats.count > 0 && (
+                <a
+                  href="#verified-reviews"
+                  className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#0D261F] hover:text-[#8E6F36] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`w-3.5 h-3.5 ${
+                          star <= Math.round(ratingStats.average)
+                            ? 'fill-[#C5A059] text-[#C5A059]'
+                            : 'text-black/20'
+                        }`}
+                      />
+                    ))}
+                  </span>
+                  <span className="tabular-nums font-semibold">{ratingStats.average.toFixed(1)}</span>
+                  <span className="text-[#5C574F] underline underline-offset-4 decoration-[#C5A059]">
+                    ({ratingStats.count} verified {ratingStats.count === 1 ? 'rating' : 'ratings'})
+                  </span>
+                </a>
+              )}
 
               <div className="mt-6 flex items-baseline justify-between gap-4">
                 <span className="text-2xl font-semibold text-[#1C1A17] tabular-nums">
@@ -501,6 +621,287 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </div>
           </div>
         </div>
+
+        {/* Verified Customer Ratings & Reviews */}
+        <section id="verified-reviews" className="mt-16 pt-12 border-t border-black/8 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium tracking-[0.18em] uppercase text-[#8E6F36] mb-1.5">
+                Verified Buyer Feedback
+              </p>
+              <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#1C1A17]">
+                Patron Ratings & Craft Reviews
+              </h2>
+            </div>
+            <div className="inline-flex items-center gap-2 text-xs text-[#0D261F] bg-[#F2ECE1]/70 border border-black/8 px-3.5 py-2">
+              <ShieldCheck className="w-4 h-4 text-[#C5A059]" />
+              <span>100% Authenticated Razorpay Purchases Only</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Summary + Review Form */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="bg-white border border-black/8 p-6 space-y-5">
+                {ratingStats && ratingStats.count > 0 ? (
+                  <>
+                    <div className="flex items-center gap-5">
+                      <div className="text-center pr-5 border-r border-black/8">
+                        <p className="font-serif text-4xl font-semibold text-[#0D261F] tabular-nums">
+                          {ratingStats.average.toFixed(1)}
+                        </p>
+                        <div className="flex items-center justify-center gap-0.5 mt-1.5">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-3.5 h-3.5 ${
+                                star <= Math.round(ratingStats.average)
+                                  ? 'fill-[#C5A059] text-[#C5A059]'
+                                  : 'text-black/20'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-[#6B655C] mt-1 tabular-nums">
+                          {ratingStats.count} verified {ratingStats.count === 1 ? 'review' : 'reviews'}
+                        </p>
+                      </div>
+
+                      <div className="flex-1 space-y-1.5 text-xs">
+                        {[5, 4, 3, 2, 1].map((star) => {
+                          const count = ratingBreakdown[star] || 0;
+                          const pct =
+                            ratingStats.count > 0 ? Math.round((count / ratingStats.count) * 100) : 0;
+                          return (
+                            <div key={star} className="flex items-center gap-2">
+                              <span className="w-6 text-[#47423B] tabular-nums">{star}★</span>
+                              <div className="flex-1 h-1.5 bg-[#F2ECE1] overflow-hidden">
+                                <div
+                                  className="h-full bg-[#C5A059]"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="w-6 text-right text-[#6B655C] tabular-nums">
+                                {count}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-1.5">
+                    <p className="font-serif text-lg font-medium text-[#1C1A17]">
+                      No verified ratings yet
+                    </p>
+                    <p className="text-xs text-[#5C574F] leading-relaxed">
+                      Every rating on Vrindart is cryptographically linked to a verified order. Be
+                      the first collector to rate this piece after delivery.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {verifiedPurchaseSlot ? (
+                <form
+                  onSubmit={handleReviewSubmit}
+                  className="bg-white border border-black/10 p-6 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-serif text-lg font-medium text-[#1C1A17]">
+                      {verifiedPurchaseSlot.existingReview
+                        ? 'Update Your Verified Review'
+                        : 'Rate Your Purchased Piece'}
+                    </h3>
+                    <span className="text-[11px] font-medium text-[#0D261F] tabular-nums">
+                      Order #{verifiedPurchaseSlot.orderId.slice(-8).toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#47423B] mb-1.5">
+                      Your Rating
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          aria-label={`Rate ${star} out of 5 stars`}
+                          className="p-1 transition-transform hover:scale-110"
+                        >
+                          <Star
+                            className={`w-6 h-6 ${
+                              star <= reviewRating
+                                ? 'fill-[#C5A059] text-[#C5A059]'
+                                : 'text-black/20'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                      <span className="ml-2 text-xs font-medium text-[#1C1A17] tabular-nums">
+                        {reviewRating} / 5
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#47423B] mb-1">
+                        Display Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={80}
+                        value={reviewerName}
+                        onChange={(e) => setReviewerName(e.target.value)}
+                        placeholder="Aarav S."
+                        className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#47423B] mb-1">
+                        City (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={reviewerCity}
+                        onChange={(e) => setReviewerCity(e.target.value)}
+                        placeholder="Muzaffarnagar"
+                        className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#47423B] mb-1">
+                      Review Headline
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={reviewTitle}
+                      onChange={(e) => setReviewTitle(e.target.value)}
+                      placeholder="Crisp finish and super safe packaging"
+                      className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#47423B] mb-1">
+                      Your Experience
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      minLength={5}
+                      maxLength={1000}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Share how the sculpting detail, weight, and transit packing felt..."
+                      className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs focus:outline-none focus:border-[#0D261F]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submittingReview}
+                    className="w-full py-2.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] disabled:opacity-50 transition-colors"
+                  >
+                    {submittingReview
+                      ? 'Publishing...'
+                      : verifiedPurchaseSlot.existingReview
+                      ? 'Save Updated Review'
+                      : 'Publish Verified Review'}
+                  </button>
+                </form>
+              ) : (
+                <div className="bg-[#FAF7F2] border border-black/8 p-5 text-xs text-[#5C574F] space-y-2">
+                  <p className="font-medium text-[#1C1A17]">Verified Buyer Policy</p>
+                  <p className="leading-relaxed">
+                    {user
+                      ? 'Ratings are unlocked automatically once you purchase this edition with your signed-in account.'
+                      : 'Sign in with your buyer account after ordering this edition to submit a verified rating.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Right Review Cards */}
+            <div className="lg:col-span-7 space-y-4">
+              {productReviews.length === 0 ? (
+                <div className="bg-white border border-black/8 p-8 text-center text-sm text-[#5C574F]">
+                  Customer reviews will appear here as verified collectors share their unboxing
+                  experiences.
+                </div>
+              ) : (
+                productReviews.map((review) => {
+                  const isMine = Boolean(user && review.userId === user.uid);
+                  return (
+                    <article
+                      key={review.id}
+                      className="bg-white border border-black/8 p-6 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`w-3.5 h-3.5 ${
+                                    star <= review.rating
+                                      ? 'fill-[#C5A059] text-[#C5A059]'
+                                      : 'text-black/15'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0D261F]">
+                              <CheckCircle2 className="w-3 h-3 text-[#C5A059]" />
+                              <span>Verified Buyer</span>
+                            </span>
+                          </div>
+                          <h3 className="font-serif text-base font-medium text-[#1C1A17]">
+                            {review.title}
+                          </h3>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs text-[#6B655C]">
+                          <span>{formatTimestamp(review.createdAt)}</span>
+                          {isMine && (
+                            <button
+                              type="button"
+                              onClick={() => deleteVerifiedReview(review.id)}
+                              aria-label="Delete your review"
+                              className="p-1 text-[#787269] hover:text-[#8C2F2F] transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-sm text-[#47423B] leading-relaxed">{review.comment}</p>
+
+                      <p className="text-xs text-[#6B655C]">
+                        — <strong className="text-[#1C1A17]">{review.reviewerName}</strong>
+                        {review.reviewerCity ? `, ${review.reviewerCity}` : ''}
+                      </p>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* Pairs Well Together */}
         {companionProducts.length > 0 && (
