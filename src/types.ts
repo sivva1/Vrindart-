@@ -125,7 +125,7 @@ export interface ProductRatingSummary {
 
 export type AppRoute =
   | { page: 'home' }
-  | { page: 'shop'; category?: string }
+  | { page: 'shop'; category?: string; q?: string }
   | { page: 'product'; id: string }
   | { page: 'cart' }
   | { page: 'auth' }

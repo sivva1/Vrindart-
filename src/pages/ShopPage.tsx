@@ -6,16 +6,28 @@ import { PRODUCT_CATEGORIES } from '../types';
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
-export function ShopPage({ initialCategory }: { initialCategory?: string }) {
+export function ShopPage({
+  initialCategory,
+  initialQuery,
+}: {
+  initialCategory?: string;
+  initialQuery?: string;
+}) {
   const { products, productsLoading, savedIds } = useStore();
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQuery || '');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [inStockOnly, setInStockOnly] = useState(false);
 
   useEffect(() => {
     setSelectedCategory(initialCategory || 'All');
   }, [initialCategory]);
+
+  useEffect(() => {
+    if (typeof initialQuery === 'string') {
+      setSearchQuery(initialQuery);
+    }
+  }, [initialQuery]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

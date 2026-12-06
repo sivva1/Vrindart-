@@ -156,11 +156,17 @@ export function ProductCard({ product }: { product: Product }) {
               </span>
             )}
           </div>
-          <h3
-            onClick={() => navigate({ page: 'product', id: product.id })}
-            className="font-serif text-lg font-medium text-[#1C1A17] leading-snug cursor-pointer hover:text-[#0D261F] transition-colors"
-          >
-            {product.title}
+          <h3 className="font-serif text-lg font-medium text-[#1C1A17] leading-snug">
+            <a
+              href={`/product?id=${encodeURIComponent(product.id)}`}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'product', id: product.id });
+              }}
+              className="hover:text-[#0D261F] transition-colors focus-visible:outline-2 focus-visible:outline-[#0D261F]"
+            >
+              {product.title}
+            </a>
           </h3>
         </div>
 

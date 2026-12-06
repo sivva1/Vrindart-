@@ -55,7 +55,11 @@ function parseLocationRoute(): AppRoute {
   const params = new URLSearchParams(window.location.search);
 
   if (path === '/shop' || path === '/shop.html') {
-    return { page: 'shop', category: params.get('category') || undefined };
+    return {
+      page: 'shop',
+      category: params.get('category') || undefined,
+      q: params.get('q') || undefined,
+    };
   }
   if (path === '/product' || path === '/product.html') {
     return { page: 'product', id: params.get('id') || '' };
@@ -76,8 +80,13 @@ function buildRouteUrl(route: AppRoute): string {
   switch (route.page) {
     case 'home':
       return '/';
-    case 'shop':
-      return route.category ? `/shop?category=${encodeURIComponent(route.category)}` : '/shop';
+    case 'shop': {
+      const search = new URLSearchParams();
+      if (route.category) search.set('category', route.category);
+      if (route.q) search.set('q', route.q);
+      const qs = search.toString();
+      return qs ? `/shop?${qs}` : '/shop';
+    }
     case 'product':
       return `/product?id=${encodeURIComponent(route.id)}`;
     case 'cart':

@@ -671,6 +671,171 @@ async function createServer(): Promise<void> {
     }
   });
 
+  const escapeXml = (str: string) =>
+    String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const resolvePublicOrigin = (req: Request): string => {
+    const host = (req.headers['x-forwarded-host'] || req.headers.host || 'vrindart.in')
+      .toString()
+      .split(',')[0]
+      .trim();
+    if (host.includes('vrindart.in')) return 'https://vrindart.in';
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .toString()
+      .split(',')[0]
+      .trim();
+    return `${proto}://${host}`;
+  };
+
+  interface PublicCatalogItem {
+    id: string;
+    title: string;
+    subtitle: string;
+    category: string;
+    price: number;
+    stock: number;
+    dimensions: string;
+  }
+
+  const fetchPublicCatalogSummary = async (): Promise<PublicCatalogItem[]> => {
+    const fallbackList: PublicCatalogItem[] = Object.entries(SEED_CATALOG_FALLBACK).map(
+      ([id, meta]) => ({
+        id,
+        title: id.replace(/-/g, ' '),
+        subtitle: 'Handcrafted Vrindart studio edition',
+        category: 'White Cement Idols',
+        price: meta.price,
+        stock: meta.stock,
+        dimensions: 'Studio handcrafted dimensions',
+      })
+    );
+    if (!firebaseConfig?.projectId) return fallbackList;
+    try {
+      const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+      const listUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseConfig.projectId
+      )}/databases/${encodeURIComponent(dbId)}/documents/products?pageSize=200`;
+      const resp = await fetch(listUrl);
+      if (!resp.ok) return fallbackList;
+      const data = (await resp.json()) as {
+        documents?: Array<{
+          name?: string;
+          fields?: {
+            title?: { stringValue?: string };
+            subtitle?: { stringValue?: string };
+            category?: { stringValue?: string };
+            price?: { integerValue?: string; doubleValue?: number };
+            stock?: { integerValue?: string; doubleValue?: number };
+            dimensions?: { stringValue?: string };
+          };
+        }>;
+      };
+      if (!Array.isArray(data.documents) || data.documents.length === 0) return fallbackList;
+      return data.documents
+        .map((doc) => {
+          const id = String(doc.name || '').split('/').pop() || '';
+          const price = readFirestoreNumber(doc.fields?.price);
+          const stock = readFirestoreNumber(doc.fields?.stock);
+          return {
+            id,
+            title: readFirestoreString(doc.fields?.title) || id,
+            subtitle: readFirestoreString(doc.fields?.subtitle),
+            category: readFirestoreString(doc.fields?.category) || 'White Cement Idols',
+            price: Number.isFinite(price) ? Math.round(price) : 0,
+            stock: Number.isFinite(stock) ? Math.round(stock) : 0,
+            dimensions: readFirestoreString(doc.fields?.dimensions),
+          };
+        })
+        .filter((item) => Boolean(item.id));
+    } catch {
+      return fallbackList;
+    }
+  };
+
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    const baseUrl = resolvePublicOrigin(req);
+    const catalog = await fetchPublicCatalogSummary();
+    const categories = [
+      'White Cement Idols',
+      'Cement Decor',
+      'Sacred Brass',
+      'Spiritual Art',
+    ];
+    const urls = [
+      { loc: `${baseUrl}/`, changefreq: 'weekly', priority: '1.0' },
+      { loc: `${baseUrl}/shop`, changefreq: 'daily', priority: '0.9' },
+      ...categories.map((cat) => ({
+        loc: `${baseUrl}/shop?category=${encodeURIComponent(cat)}`,
+        changefreq: 'weekly',
+        priority: '0.85',
+      })),
+      ...catalog.map((item) => ({
+        loc: `${baseUrl}/product?id=${encodeURIComponent(item.id)}`,
+        changefreq: 'weekly',
+        priority: '0.85',
+      })),
+    ];
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls.map(
+        (u) =>
+          `  <url><loc>${escapeXml(u.loc)}</loc><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`
+      ),
+      '</urlset>',
+    ].join('\n');
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(xml);
+  });
+
+  app.get('/llms.txt', async (req: Request, res: Response) => {
+    const baseUrl = resolvePublicOrigin(req);
+    const catalog = await fetchPublicCatalogSummary();
+    const hasLiveTitles = catalog.some((c) => c.title.includes(' '));
+    if (!hasLiveTitles) {
+      const staticLlmsPath = path.resolve(__dirname, 'public', 'llms.txt');
+      if (fs.existsSync(staticLlmsPath)) {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.sendFile(staticLlmsPath);
+        return;
+      }
+    }
+    const lines = [
+      '# Vrindart — Handcrafted White Cement Idols & Sacred Home Decor',
+      '',
+      `> Vrindart (${baseUrl}) is an Indian artisan studio in Muzaffarnagar, Uttar Pradesh crafting hand-cast pure white cement idols (Ganesh, Lakshmi, Baby Ganesha), elephant decor, sacred brass, and spiritual art with complimentary ₹0 pan-India delivery.`,
+      '',
+      '## Key Storefront Facts',
+      `- Website: ${baseUrl}`,
+      '- Workshop: Muzaffarnagar, Uttar Pradesh (PIN 251001), India',
+      '- Contact: vrindart7@gmail.com',
+      '- Delivery: ₹0 insured delivery across India; cushioned twin-divider box packing',
+      '- Checkout: Verified Razorpay payments (UPI, Cards, Netbanking) in INR',
+      '',
+      '## Live Catalog',
+      ...catalog.map(
+        (item) =>
+          `- [${item.title} — ₹${item.price.toLocaleString('en-IN')} (${item.stock > 0 ? 'In Stock' : 'Out of Stock'})](${baseUrl}/product?id=${encodeURIComponent(item.id)}): ${item.subtitle || item.category}${item.dimensions ? ` · ${item.dimensions}` : ''}`
+      ),
+      '',
+      '## Key URLs',
+      `- Home: ${baseUrl}/`,
+      `- Full Collection: ${baseUrl}/shop`,
+      `- Extended Reference: ${baseUrl}/llms-full.txt`,
+      `- XML Sitemap: ${baseUrl}/sitemap.xml`,
+    ];
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.send(lines.join('\n'));
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

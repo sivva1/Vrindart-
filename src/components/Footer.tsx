@@ -31,40 +31,52 @@ export function Footer() {
             </h3>
             <ul className="space-y-2.5 text-sm text-[#D5CFC4]">
               <li>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', category: 'White Cement Idols' })}
+                <a
+                  href="/shop?category=White%20Cement%20Idols"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'White Cement Idols' });
+                  }}
                   className="hover:text-white transition-colors"
                 >
                   White Cement Idols
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', category: 'Cement Decor' })}
+                <a
+                  href="/shop?category=Cement%20Decor"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'Cement Decor' });
+                  }}
                   className="hover:text-white transition-colors"
                 >
                   Cement Decor
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', category: 'Sacred Brass' })}
+                <a
+                  href="/shop?category=Sacred%20Brass"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'Sacred Brass' });
+                  }}
                   className="hover:text-white transition-colors"
                 >
                   Sacred Brass
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', category: 'Spiritual Art' })}
+                <a
+                  href="/shop?category=Spiritual%20Art"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'Spiritual Art' });
+                  }}
                   className="hover:text-white transition-colors"
                 >
                   Spiritual Art
-                </button>
+                </a>
               </li>
             </ul>
           </div>
@@ -84,20 +96,26 @@ export function Footer() {
                 </a>
               </p>
               <div className="pt-2 flex items-center gap-5">
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'auth' })}
+                <a
+                  href="/auth"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'auth' });
+                  }}
                   className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
                 >
                   Order History
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'cart' })}
+                </a>
+                <a
+                  href="/cart"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'cart' });
+                  }}
                   className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
                 >
                   Shopping Bag
-                </button>
+                </a>
               </div>
             </div>
           </div>

@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { CartDrawer } from './components/CartDrawer';
 import { ToastViewport } from './components/ToastViewport';
+import { SeoHead } from './components/SeoHead';
 import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
@@ -19,7 +20,7 @@ function StorefrontShell() {
       case 'home':
         return <HomePage />;
       case 'shop':
-        return <ShopPage initialCategory={route.category} />;
+        return <ShopPage initialCategory={route.category} initialQuery={route.q} />;
       case 'product':
         return <ProductDetailPage productId={route.id} />;
       case 'cart':
@@ -33,6 +34,7 @@ function StorefrontShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1C1A17]">
+      <SeoHead />
       <Navbar />
       <div className="flex-1">{renderPage()}</div>
       <Footer />

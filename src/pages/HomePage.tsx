@@ -1,6 +1,8 @@
-import { ArrowRight } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
+import { VRINDART_FAQ_ITEMS } from '../components/SeoHead';
 import type { ProductCategory } from '../types';
 
 const CATEGORY_TILES: {
@@ -32,6 +34,7 @@ const CATEGORY_TILES: {
 
 export function HomePage() {
   const { navigate, products } = useStore();
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const featuredProducts = products.filter((p) => p.featured).slice(0, 3);
   const displayProducts =
     featuredProducts.length >= 3 ? featuredProducts : products.slice(0, 3);
@@ -58,21 +61,27 @@ export function HomePage() {
               </div>
 
               <div className="mt-10 flex flex-wrap items-center gap-5">
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop' })}
+                <a
+                  href="/shop"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop' });
+                  }}
                   className="inline-flex items-center gap-3 px-7 py-3.5 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>Explore Collection</span>
                   <ArrowRight className="w-4 h-4 text-[#C5A059]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', category: 'White Cement Idols' })}
+                </a>
+                <a
+                  href="/shop?category=White%20Cement%20Idols"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'White Cement Idols' });
+                  }}
                   className="text-sm font-medium text-[#1C1A17] underline underline-offset-8 decoration-[#C5A059] hover:text-[#0D261F] transition-colors whitespace-nowrap shrink-0"
                 >
                   Shop White Cement Idols
-                </button>
+                </a>
               </div>
             </div>
 
@@ -145,16 +154,19 @@ export function HomePage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {CATEGORY_TILES.map((tile) => (
-              <button
+              <a
                 key={tile.category}
-                type="button"
-                onClick={() => navigate({ page: 'shop', category: tile.category })}
-                className="group text-left bg-white border border-black/6 overflow-hidden transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-md"
+                href={`/shop?category=${encodeURIComponent(tile.category)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate({ page: 'shop', category: tile.category });
+                }}
+                className="group block text-left bg-white border border-black/6 overflow-hidden transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-md"
               >
                 <div className="aspect-[4/3] overflow-hidden bg-[#F2ECE1]">
                   <img
                     src={tile.image}
-                    alt={tile.category}
+                    alt={`${tile.category} handcrafted by Vrindart`}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover transition-transform duration-700 ease-luxury group-hover:scale-[1.04]"
                   />
@@ -165,7 +177,7 @@ export function HomePage() {
                   </p>
                   <p className="text-xs text-[#6B655C] mt-1 leading-relaxed">{tile.note}</p>
                 </div>
-              </button>
+              </a>
             ))}
           </div>
         </div>
@@ -230,6 +242,53 @@ export function HomePage() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+      {/* Section 4: Studio Provenance & Patron Questions */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-16 lg:py-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <div className="lg:col-span-4 space-y-3">
+            <p className="text-xs font-medium tracking-[0.18em] uppercase text-[#8E6F36]">
+              Studio Reference
+            </p>
+            <h2 className="font-serif text-3xl font-medium text-[#1C1A17] leading-tight">
+              Material, Sizing & India Delivery
+            </h2>
+            <p className="text-sm text-[#5C574F] leading-relaxed">
+              Essential details on how Vrindart casts, paints, packs, and delivers white cement
+              idols from Muzaffarnagar, Uttar Pradesh.
+            </p>
+          </div>
+
+          <div className="lg:col-span-8 bg-white border border-black/8 divide-y divide-black/8">
+            {VRINDART_FAQ_ITEMS.map((item, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div key={item.question}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenFaq((prev) => (prev === idx ? null : idx))}
+                    className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-[#FAF7F2]/60 transition-colors"
+                  >
+                    <h3 className="font-serif text-base font-medium text-[#1C1A17]">
+                      {item.question}
+                    </h3>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#8E6F36] shrink-0 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-6 pb-5 text-sm text-[#47423B] leading-relaxed">
+                      {item.answer}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
