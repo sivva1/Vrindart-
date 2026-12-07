@@ -217,10 +217,104 @@ function buildAllowedOrigins(): Set<string> {
 
 const allowedOrigins = buildAllowedOrigins();
 
-function applySecurityHeaders(_req: Request, res: Response, next: NextFunction): void {
+const BLOCKED_PROBE_REGEX =
+  /(\/\.(env|git|hg|svn|htaccess|htpasswd|ds_store)|\/wp-(admin|login|content|includes)|\/xmlrpc\.php|\/phpinfo|\/cgi-bin|\/\.\.)/i;
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+const apiRateBuckets = new Map<string, RateLimitBucket>();
+
+function rateLimitApi(req: Request, res: Response, next: NextFunction): void {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxRequests = 60;
+  const ipKey = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+
+  if (apiRateBuckets.size > 5000) {
+    for (const [key, bucket] of apiRateBuckets.entries()) {
+      if (bucket.resetAt <= now) apiRateBuckets.delete(key);
+    }
+    if (apiRateBuckets.size > 5000) {
+      const oldest = apiRateBuckets.keys().next().value;
+      if (oldest) apiRateBuckets.delete(oldest);
+    }
+  }
+
+  const existing = apiRateBuckets.get(ipKey);
+  if (!existing || existing.resetAt <= now) {
+    apiRateBuckets.set(ipKey, { count: 1, resetAt: now + windowMs });
+    next();
+    return;
+  }
+
+  if (existing.count >= maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({
+      error: 'Too many requests from this connection. Please wait a moment and try again.',
+    });
+    return;
+  }
+
+  existing.count += 1;
+  next();
+}
+
+function enforceConnectionSecurity(req: Request, res: Response, next: NextFunction): void {
+  const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim();
+  const hostname = rawHost.split(':')[0].toLowerCase();
+  const forwardedProto = (req.headers['x-forwarded-proto'] || '')
+    .toString()
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const isLocalHost =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '0.0.0.0' ||
+    hostname === '';
+  const isHttps = req.secure || forwardedProto === 'https';
+
+  if (process.env.NODE_ENV === 'production' && !isLocalHost && forwardedProto === 'http' && rawHost) {
+    res.redirect(301, `https://${rawHost}${req.originalUrl}`);
+    return;
+  }
+
+  let decodedPath = req.path;
+  try {
+    decodedPath = decodeURIComponent(req.path);
+  } catch {
+    res.status(400).send('Malformed request path.');
+    return;
+  }
+
+  if (BLOCKED_PROBE_REGEX.test(decodedPath) || decodedPath.includes('..')) {
+    res.status(403).send('Forbidden');
+    return;
+  }
+
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com" "https://checkout.razorpay.com")'
+  );
+
+  if (isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    res.setHeader(
+      'Content-Security-Policy',
+      "upgrade-insecure-requests; object-src 'none'; base-uri 'self'"
+    );
+  }
+
   next();
 }
 
@@ -398,10 +492,10 @@ async function createServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(applySecurityHeaders);
+  app.use(enforceConnectionSecurity);
   app.use(express.json({ limit: '64kb' }));
 
-  app.use('/api', applyStrictCors);
+  app.use('/api', rateLimitApi, applyStrictCors);
 
   const cleanEnv = (val?: string) =>
     (val || '').replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim();
