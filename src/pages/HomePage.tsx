@@ -3,34 +3,6 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { VRINDART_FAQ_ITEMS } from '../components/SeoHead';
-import type { ProductCategory } from '../types';
-
-const CATEGORY_TILES: {
-  category: ProductCategory;
-  note: string;
-  image: string;
-}[] = [
-  {
-    category: 'White Cement Idols',
-    note: 'Hand-cast 8.5 cm Ganesh & Lakshmi devotional sets',
-    image: '/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg',
-  },
-  {
-    category: 'Cement Decor',
-    note: 'Alabaster white cement elephant pairs with gold work',
-    image: '/assets/aistudio/IMG_7948_8f0166e9.JPG',
-  },
-  {
-    category: 'Sacred Brass',
-    note: 'Hand-forged urlis & architectural wall reliefs',
-    image: '/src/assets/images/product_brass_lotus_urli_1795742203090.jpg',
-  },
-  {
-    category: 'Spiritual Art',
-    note: 'Mineral pigment & 24k gold-leaf Pichwai works',
-    image: '/src/assets/images/product_pichwai_gold_canvas_1795742203255.jpg',
-  },
-];
 
 export function HomePage() {
   const { navigate, products } = useStore();
@@ -145,41 +117,6 @@ export function HomePage() {
           {displayProducts.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
-        </div>
-
-        {/* Asymmetric Category Showcase */}
-        <div className="mt-16 pt-16 border-t border-black/8">
-          <h3 className="font-serif text-2xl font-medium text-[#1C1A17] mb-8">
-            Explore by Material & Craft
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {CATEGORY_TILES.map((tile) => (
-              <a
-                key={tile.category}
-                href={`/shop?category=${encodeURIComponent(tile.category)}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate({ page: 'shop', category: tile.category });
-                }}
-                className="group block text-left bg-white border border-black/6 overflow-hidden transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <div className="aspect-[4/3] overflow-hidden bg-[#F2ECE1]">
-                  <img
-                    src={tile.image}
-                    alt={`${tile.category} handcrafted by Vrindart`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-700 ease-luxury group-hover:scale-[1.04]"
-                  />
-                </div>
-                <div className="p-4">
-                  <p className="font-serif text-base font-medium text-[#1C1A17]">
-                    {tile.category}
-                  </p>
-                  <p className="text-xs text-[#6B655C] mt-1 leading-relaxed">{tile.note}</p>
-                </div>
-              </a>
-            ))}
-          </div>
         </div>
       </section>
 

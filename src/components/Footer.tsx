@@ -27,7 +27,7 @@ export function Footer() {
 
           <div className="md:col-span-3 space-y-3">
             <h3 className="text-xs font-medium tracking-[0.16em] uppercase text-[#C5A059]">
-              Curated Rooms
+              Studio Editions
             </h3>
             <ul className="space-y-2.5 text-sm text-[#D5CFC4]">
               <li>
@@ -56,26 +56,26 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="/shop?category=Sacred%20Brass"
+                  href="/product?id=raw-white-cement-lakshmi-idol"
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate({ page: 'shop', category: 'Sacred Brass' });
+                    navigate({ page: 'product', id: 'raw-white-cement-lakshmi-idol' });
                   }}
                   className="hover:text-white transition-colors"
                 >
-                  Sacred Brass
+                  Unpainted Raw Casts
                 </a>
               </li>
               <li>
                 <a
-                  href="/shop?category=Spiritual%20Art"
+                  href="/shop"
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate({ page: 'shop', category: 'Spiritual Art' });
+                    navigate({ page: 'shop' });
                   }}
                   className="hover:text-white transition-colors"
                 >
-                  Spiritual Art
+                  All Handcrafted Pieces
                 </a>
               </li>
             </ul>
