@@ -71,6 +71,41 @@ export const ORDER_STATUSES: OrderStatus[] = [
   'Delivered',
 ];
 
+export type ShippingMethod = 'india_post' | 'express_courier';
+
+export const SHIPPING_RATES_INR: Record<ShippingMethod, number> = {
+  india_post: 80,
+  express_courier: 120,
+};
+
+export interface ShippingOption {
+  id: ShippingMethod;
+  label: string;
+  subtitle: string;
+  priceINR: number;
+}
+
+export const SHIPPING_OPTIONS: ShippingOption[] = [
+  {
+    id: 'india_post',
+    label: 'India Post Delivery',
+    subtitle: 'Tracked Registered Parcel across all Indian PIN codes',
+    priceINR: 80,
+  },
+  {
+    id: 'express_courier',
+    label: 'Other Courier Delivery',
+    subtitle: 'Private priority surface & air courier dispatch',
+    priceINR: 120,
+  },
+];
+
+export function getShippingMethodLabel(method?: ShippingMethod): string {
+  if (method === 'india_post') return 'India Post Delivery';
+  if (method === 'express_courier') return 'Other Courier Delivery';
+  return 'Standard Studio Delivery';
+}
+
 export interface OrderLineItem {
   productId: string;
   title: string;
@@ -90,6 +125,9 @@ export interface OrderRecord {
   state: string;
   pincode: string;
   items: OrderLineItem[];
+  subtotalAmount?: number;
+  shippingMethod?: ShippingMethod;
+  shippingCost?: number;
   totalAmount: number;
   currency: 'INR';
   paymentMethod: 'razorpay' | 'razorpay_test';

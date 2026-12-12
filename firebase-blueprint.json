@@ -214,6 +214,19 @@
           "type": "array",
           "description": "Bounded list of up to 25 ordered line items."
         },
+        "subtotalAmount": {
+          "type": "number",
+          "description": "Items subtotal in INR before delivery charges."
+        },
+        "shippingMethod": {
+          "type": "string",
+          "enum": ["india_post", "express_courier"],
+          "description": "Selected pan-India shipping carrier tier."
+        },
+        "shippingCost": {
+          "type": "number",
+          "description": "Authoritative shipping fee in INR (80 for india_post, 120 for express_courier)."
+        },
         "totalAmount": {
           "type": "number"
         },
@@ -266,6 +279,9 @@
         "state",
         "pincode",
         "items",
+        "subtotalAmount",
+        "shippingMethod",
+        "shippingCost",
         "totalAmount",
         "currency",
         "paymentMethod",

@@ -3,8 +3,10 @@ import {
   applyStrictCors,
   computeVerifiedTotalINR,
   getRazorpayCredentials,
+  resolveShippingMethod,
   SAFE_HEX_SIG_REGEX,
   SAFE_ID_REGEX,
+  SHIPPING_RATES_INR,
   verifyFirebaseRequest,
 } from './_security.js';
 
@@ -25,7 +27,13 @@ export default async function handler(req, res) {
     return res.status(400).json({ verified: false, error: 'Invalid verification payload.' });
   }
 
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, items } = req.body;
+  const {
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+    items,
+    shippingMethod: rawShippingMethod,
+  } = req.body;
   const orderId = typeof razorpay_order_id === 'string' ? razorpay_order_id.trim() : '';
   const paymentId = typeof razorpay_payment_id === 'string' ? razorpay_payment_id.trim() : '';
   const signature = typeof razorpay_signature === 'string' ? razorpay_signature.trim() : '';
@@ -50,12 +58,28 @@ export default async function handler(req, res) {
     return res.status(400).json({ verified: false, error: 'Invalid payment signature.' });
   }
 
+  let resolvedShipping;
+  try {
+    resolvedShipping = resolveShippingMethod(rawShippingMethod);
+  } catch (err) {
+    return res.status(400).json({
+      verified: false,
+      error: err instanceof Error ? err.message : 'Invalid delivery method.',
+    });
+  }
+
   let verifiedAmountINR;
+  let verifiedSubtotalINR;
+  let verifiedShippingINR = SHIPPING_RATES_INR[resolvedShipping];
+  let verifiedShippingMethod = resolvedShipping;
   let verifiedItems;
   if (items !== undefined) {
     try {
-      const computed = await computeVerifiedTotalINR(items);
+      const computed = await computeVerifiedTotalINR(items, resolvedShipping);
       verifiedAmountINR = computed.totalINR;
+      verifiedSubtotalINR = computed.subtotalINR;
+      verifiedShippingINR = computed.shippingINR;
+      verifiedShippingMethod = computed.shippingMethod;
       verifiedItems = computed.items;
     } catch (err) {
       return res.status(400).json({
@@ -89,6 +113,7 @@ export default async function handler(req, res) {
     rzpOrder.id !== orderId ||
     rzpOrder.currency !== 'INR' ||
     rzpOrder.notes?.uid !== authUser.uid ||
+    (rzpOrder.notes?.shippingMethod && rzpOrder.notes.shippingMethod !== resolvedShipping) ||
     rzpPayment.order_id !== orderId ||
     rzpPayment.currency !== 'INR' ||
     rzpPayment.amount !== rzpOrder.amount ||
@@ -104,10 +129,13 @@ export default async function handler(req, res) {
   if (verifiedAmountINR !== undefined && rzpAmountINR !== verifiedAmountINR) {
     return res.status(400).json({
       verified: false,
-      error: 'Paid amount does not match authoritative catalog pricing.',
+      error: 'Paid amount does not match authoritative catalog pricing and delivery fee.',
     });
   }
   verifiedAmountINR = rzpAmountINR;
+  if (verifiedSubtotalINR === undefined) {
+    verifiedSubtotalINR = Math.max(0, rzpAmountINR - verifiedShippingINR);
+  }
 
   return res.status(200).json({
     verified: true,
@@ -116,6 +144,9 @@ export default async function handler(req, res) {
     razorpayPaymentId: paymentId,
     razorpaySignature: signature,
     verifiedAmountINR,
+    verifiedSubtotalINR,
+    verifiedShippingINR,
+    verifiedShippingMethod,
     verifiedItems,
     verifiedByUid: authUser.uid,
   });

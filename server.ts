@@ -33,14 +33,38 @@ const SANDBOX_SIGNING_SECRET = crypto.randomBytes(32).toString('hex');
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{4,120}$/;
 const SAFE_HEX_SIG_REGEX = /^[a-fA-F0-9]{32,200}$/;
 
+type ShippingMethod = 'india_post' | 'express_courier';
+
+const SHIPPING_RATES_INR: Record<ShippingMethod, number> = {
+  india_post: 80,
+  express_courier: 120,
+};
+
+function resolveShippingMethod(raw: unknown): ShippingMethod {
+  if (raw === 'india_post' || raw === 'express_courier') {
+    return raw;
+  }
+  throw new Error('Please select a valid delivery method (India Post ₹80 or Other Courier ₹120).');
+}
+
 interface SandboxOrderEntry {
   uid: string;
   amountPaise: number;
+  subtotalINR: number;
+  shippingINR: number;
+  shippingMethod: ShippingMethod;
   expiresAt: number;
 }
 const sandboxOrders = new Map<string, SandboxOrderEntry>();
 
-function trackSandboxOrder(orderId: string, uid: string, amountPaise: number): void {
+function trackSandboxOrder(
+  orderId: string,
+  uid: string,
+  amountPaise: number,
+  subtotalINR: number,
+  shippingINR: number,
+  shippingMethod: ShippingMethod
+): void {
   const now = Date.now();
   for (const [key, entry] of sandboxOrders.entries()) {
     if (entry.expiresAt <= now) {
@@ -54,6 +78,9 @@ function trackSandboxOrder(orderId: string, uid: string, amountPaise: number): v
   sandboxOrders.set(orderId, {
     uid,
     amountPaise,
+    subtotalINR,
+    shippingINR,
+    shippingMethod,
     expiresAt: now + 60 * 60 * 1000,
   });
 }
@@ -226,11 +253,17 @@ interface RateLimitBucket {
 }
 const apiRateBuckets = new Map<string, RateLimitBucket>();
 
+function getRealClientIp(req: Request): string {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim().slice(0, 80);
+  return (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+}
+
 function rateLimitApi(req: Request, res: Response, next: NextFunction): void {
   const now = Date.now();
   const windowMs = 60_000;
   const maxRequests = 60;
-  const ipKey = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+  const ipKey = getRealClientIp(req);
 
   if (apiRateBuckets.size > 5000) {
     for (const [key, bucket] of apiRateBuckets.entries()) {
@@ -320,6 +353,7 @@ function enforceConnectionSecurity(req: Request, res: Response, next: NextFuncti
 
 function applyStrictCors(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('CDN-Cache-Control', 'no-store');
   const origin = req.headers.origin;
   const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
     .toString()
@@ -416,8 +450,17 @@ async function isFirestoreCatalogEmpty(): Promise<boolean> {
 }
 
 async function computeVerifiedTotalINR(
-  items: unknown
-): Promise<{ items: CartItemPayload[]; subtotal: number; shipping: number; total: number }> {
+  items: unknown,
+  shippingMethodRaw: unknown
+): Promise<{
+  items: CartItemPayload[];
+  subtotal: number;
+  shipping: number;
+  shippingMethod: ShippingMethod;
+  total: number;
+}> {
+  const shippingMethod = resolveShippingMethod(shippingMethodRaw);
+
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
     throw new Error('Cart must contain between 1 and 25 items.');
   }
@@ -483,9 +526,9 @@ async function computeVerifiedTotalINR(
   }
 
   const subtotal = sanitized.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
-  const shipping = 0;
-  const total = subtotal;
-  return { items: sanitized, subtotal, shipping, total };
+  const shipping = SHIPPING_RATES_INR[shippingMethod];
+  const total = subtotal + shipping;
+  return { items: sanitized, subtotal, shipping, shippingMethod, total };
 }
 
 async function createServer(): Promise<void> {
@@ -503,15 +546,201 @@ async function createServer(): Promise<void> {
   app.get('/api/config', (_req: Request, res: Response) => {
     const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID) || null;
     const hasSecret = Boolean(cleanEnv(process.env.RAZORPAY_KEY_SECRET));
+    const turnstileSiteKey =
+      cleanEnv(process.env.TURNSTILE_SITE_KEY || process.env.VITE_TURNSTILE_SITE_KEY) || null;
+    const hasTurnstileSecret = Boolean(cleanEnv(process.env.TURNSTILE_SECRET_KEY));
     res.json({
       brandDomain: 'vrindart.in',
       atelierLocation: 'Muzaffarnagar, Uttar Pradesh',
       razorpayConfigured: Boolean(keyId && hasSecret),
       razorpayMode: keyId?.startsWith('rzp_live_') ? 'live' : keyId ? 'test' : 'sandbox',
       razorpayKeyId: keyId,
+      turnstileEnabled: Boolean(turnstileSiteKey && hasTurnstileSecret),
+      turnstileSiteKey,
       currency: 'INR',
-      freeShippingThresholdINR: 0,
+      shippingRatesINR: SHIPPING_RATES_INR,
     });
+  });
+
+  interface CachedPinData {
+    expiresAt: number;
+    status: number;
+    payload: Record<string, unknown>;
+  }
+  const pincodeLookupCache = new Map<string, CachedPinData>();
+
+  const addBusinessDaysLabel = (days: number): string => {
+    const date = new Date();
+    let added = 0;
+    while (added < days) {
+      date.setDate(date.getDate() + 1);
+      if (date.getDay() !== 0) added += 1;
+    }
+    return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  };
+
+  const inferPinZone = (pin: string) => {
+    const prefix3 = pin.slice(0, 3);
+    const twoDigits = Number(pin.slice(0, 2));
+    if (prefix3 === '251' || prefix3 === '250' || prefix3 === '247') {
+      return {
+        zoneLabel: 'Muzaffarnagar Studio & Adjacent Western UP',
+        indiaPost: { minDays: 3, maxDays: 5, label: '3–5 business days' },
+        courier: { minDays: 2, maxDays: 4, label: '2–4 business days' },
+      };
+    }
+    if (['110', '201', '121', '122', '244', '248', '249', '246'].includes(prefix3)) {
+      return {
+        zoneLabel: 'Delhi NCR & Upper Ganga Belt',
+        indiaPost: { minDays: 4, maxDays: 6, label: '4–6 business days' },
+        courier: { minDays: 3, maxDays: 4, label: '3–4 business days' },
+      };
+    }
+    if (
+      twoDigits === 17 ||
+      twoDigits === 18 ||
+      twoDigits === 19 ||
+      twoDigits === 78 ||
+      twoDigits === 79 ||
+      prefix3 === '682' ||
+      prefix3 === '744'
+    ) {
+      return {
+        zoneLabel: 'Himalayan, North-East & Island Circle',
+        indiaPost: { minDays: 10, maxDays: 15, label: '10–15 business days' },
+        courier: { minDays: 8, maxDays: 12, label: '8–12 business days' },
+      };
+    }
+    if (
+      (twoDigits >= 11 && twoDigits <= 16) ||
+      (twoDigits >= 20 && twoDigits <= 34) ||
+      (twoDigits >= 45 && twoDigits <= 48)
+    ) {
+      return {
+        zoneLabel: 'North & Central India Plains',
+        indiaPost: { minDays: 5, maxDays: 8, label: '5–8 business days' },
+        courier: { minDays: 4, maxDays: 6, label: '4–6 business days' },
+      };
+    }
+    if (twoDigits >= 50 && twoDigits <= 69) {
+      return {
+        zoneLabel: 'South India Postal Circle',
+        indiaPost: { minDays: 8, maxDays: 12, label: '8–12 business days' },
+        courier: { minDays: 6, maxDays: 9, label: '6–9 business days' },
+      };
+    }
+    return {
+      zoneLabel: 'West & East India Postal Circle',
+      indiaPost: { minDays: 7, maxDays: 10, label: '7–10 business days' },
+      courier: { minDays: 5, maxDays: 8, label: '5–8 business days' },
+    };
+  };
+
+  app.get('/api/pincode', async (req: Request, res: Response) => {
+    const rawPin =
+      typeof req.query.pin === 'string' ? req.query.pin.replace(/\D/g, '').slice(0, 6) : '';
+    if (!/^[1-8]\d{5}$/.test(rawPin)) {
+      res.status(400).json({
+        valid: false,
+        error: 'Please enter a valid 6-digit Indian PIN code (starting with 1–8).',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const cached = pincodeLookupCache.get(rawPin);
+    if (cached && cached.expiresAt > now) {
+      res.status(cached.status).json(cached.payload);
+      return;
+    }
+
+    const zone = inferPinZone(rawPin);
+    let postOffices: Array<{
+      name: string;
+      branchType: string;
+      deliveryStatus: string;
+      district: string;
+      division: string;
+      state: string;
+    }> = [];
+    let district = '';
+    let state = '';
+    let source: 'india_post_api' | 'zone_estimate' = 'zone_estimate';
+    let foundInPostalDir = true;
+
+    try {
+      const resp = await fetch(`https://api.postalpincode.in/pincode/${rawPin}`, {
+        signal: AbortSignal.timeout(4500),
+        headers: { Accept: 'application/json' },
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as Array<{
+          Status?: string;
+          PostOffice?: Array<Record<string, unknown>>;
+        }>;
+        const first = Array.isArray(json) ? json[0] : null;
+        if (first?.Status === 'Success' && Array.isArray(first.PostOffice) && first.PostOffice.length > 0) {
+          source = 'india_post_api';
+          postOffices = first.PostOffice.slice(0, 12).map((po) => ({
+            name: String(po.Name || '').slice(0, 80),
+            branchType: String(po.BranchType || '').slice(0, 40),
+            deliveryStatus: String(po.DeliveryStatus || '').slice(0, 30),
+            district: String(po.District || '').slice(0, 80),
+            division: String(po.Division || '').slice(0, 80),
+            state: String(po.State || '').slice(0, 80),
+          }));
+          district = postOffices[0].district;
+          state = postOffices[0].state;
+        } else if (first?.Status === 'Error') {
+          foundInPostalDir = false;
+          source = 'india_post_api';
+        }
+      }
+    } catch {
+      // Fallback to realistic zone estimation
+    }
+
+    const status = foundInPostalDir ? 200 : 404;
+    const payload = {
+      valid: foundInPostalDir,
+      pincode: rawPin,
+      source,
+      district,
+      state,
+      zoneLabel: district && state ? `${district}, ${state}` : zone.zoneLabel,
+      postOffices,
+      estimates: {
+        india_post: {
+          rateINR: SHIPPING_RATES_INR.india_post,
+          etaLabel: zone.indiaPost.label,
+          dateWindow: `${addBusinessDaysLabel(zone.indiaPost.minDays)} – ${addBusinessDaysLabel(zone.indiaPost.maxDays)}`,
+        },
+        express_courier: {
+          rateINR: SHIPPING_RATES_INR.express_courier,
+          etaLabel: zone.courier.label,
+          dateWindow: `${addBusinessDaysLabel(zone.courier.minDays)} – ${addBusinessDaysLabel(zone.courier.maxDays)}`,
+        },
+      },
+      ...(foundInPostalDir
+        ? {}
+        : {
+            error: `PIN code ${rawPin} was not found in the India Post directory. Please verify the digits.`,
+          }),
+    };
+
+    if (pincodeLookupCache.size >= 1000) {
+      const oldest = pincodeLookupCache.keys().next().value;
+      if (oldest) pincodeLookupCache.delete(oldest);
+    }
+    if (foundInPostalDir) {
+      pincodeLookupCache.set(rawPin, {
+        expiresAt: now + 6 * 60 * 60 * 1000,
+        status,
+        payload,
+      });
+    }
+
+    res.status(status).json(payload);
   });
 
   app.post('/api/create-order', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -521,8 +750,43 @@ async function createServer(): Promise<void> {
         res.status(400).json({ error: 'Invalid request payload.' });
         return;
       }
-      const { items } = body as { items?: unknown };
-      const { subtotal, shipping, total } = await computeVerifiedTotalINR(items);
+      const { items, shippingMethod: rawShippingMethod, turnstileToken } = body as {
+        items?: unknown;
+        shippingMethod?: unknown;
+        turnstileToken?: unknown;
+      };
+
+      const turnstileSecret = cleanEnv(process.env.TURNSTILE_SECRET_KEY);
+      if (turnstileSecret) {
+        if (typeof turnstileToken !== 'string' || turnstileToken.trim().length < 10 || turnstileToken.length > 4096) {
+          res.status(403).json({
+            error: 'Please complete the Cloudflare security check before paying.',
+          });
+          return;
+        }
+        const formBody = new URLSearchParams();
+        formBody.set('secret', turnstileSecret);
+        formBody.set('response', turnstileToken.trim());
+        const remoteIp = getRealClientIp(req);
+        if (remoteIp && remoteIp !== 'unknown') formBody.set('remoteip', remoteIp);
+        const cfResp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formBody.toString(),
+        });
+        const cfOutcome = cfResp.ok ? ((await cfResp.json()) as { success?: boolean }) : null;
+        if (!cfOutcome?.success) {
+          res.status(403).json({
+            error: 'Cloudflare security verification failed or expired. Please retry.',
+          });
+          return;
+        }
+      }
+
+      const { subtotal, shipping, shippingMethod, total } = await computeVerifiedTotalINR(
+        items,
+        rawShippingMethod
+      );
       const amountPaise = Math.round(total * 100);
       const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -545,6 +809,8 @@ async function createServer(): Promise<void> {
               uid: req.authUser?.uid || '',
               store: 'vrindart.in',
               origin: 'Muzaffarnagar, Uttar Pradesh',
+              shippingMethod,
+              shippingINR: String(shipping),
             },
           }),
         });
@@ -566,6 +832,7 @@ async function createServer(): Promise<void> {
           amountINR: total,
           subtotalINR: subtotal,
           shippingINR: shipping,
+          shippingMethod,
           currency: rzpOrder.currency,
           keyId,
         });
@@ -580,7 +847,7 @@ async function createServer(): Promise<void> {
         .update(`${sandboxOrderId}|${sandboxPaymentId}`)
         .digest('hex');
 
-      trackSandboxOrder(sandboxOrderId, req.authUser!.uid, amountPaise);
+      trackSandboxOrder(sandboxOrderId, req.authUser!.uid, amountPaise, subtotal, shipping, shippingMethod);
 
       res.json({
         mode: 'razorpay_test',
@@ -591,6 +858,7 @@ async function createServer(): Promise<void> {
         amountINR: total,
         subtotalINR: subtotal,
         shippingINR: shipping,
+        shippingMethod,
         currency: 'INR',
         keyId: null,
       });
@@ -614,12 +882,14 @@ async function createServer(): Promise<void> {
         razorpay_signature,
         mode,
         items,
+        shippingMethod: rawShippingMethod,
       } = body as {
         razorpay_order_id?: unknown;
         razorpay_payment_id?: unknown;
         razorpay_signature?: unknown;
         mode?: unknown;
         items?: unknown;
+        shippingMethod?: unknown;
       };
 
       const orderId = typeof razorpay_order_id === 'string' ? razorpay_order_id.trim() : '';
@@ -659,12 +929,20 @@ async function createServer(): Promise<void> {
         return;
       }
 
+      const resolvedShipping = resolveShippingMethod(rawShippingMethod);
+
       let verifiedAmountINR: number | undefined;
+      let verifiedSubtotalINR: number | undefined;
+      let verifiedShippingINR: number = SHIPPING_RATES_INR[resolvedShipping];
+      let verifiedShippingMethod: ShippingMethod = resolvedShipping;
       let verifiedItems: CartItemPayload[] | undefined;
 
       if (items !== undefined) {
-        const computed = await computeVerifiedTotalINR(items);
+        const computed = await computeVerifiedTotalINR(items, resolvedShipping);
         verifiedAmountINR = computed.total;
+        verifiedSubtotalINR = computed.subtotal;
+        verifiedShippingINR = computed.shipping;
+        verifiedShippingMethod = computed.shippingMethod;
         verifiedItems = computed.items;
       }
 
@@ -691,7 +969,7 @@ async function createServer(): Promise<void> {
           id?: string;
           amount?: number;
           currency?: string;
-          notes?: { uid?: string };
+          notes?: { uid?: string; shippingMethod?: string };
         };
         const rzpPayment = (await paymentResp.json()) as {
           id?: string;
@@ -705,6 +983,8 @@ async function createServer(): Promise<void> {
           rzpOrder.id !== orderId ||
           rzpOrder.currency !== 'INR' ||
           rzpOrder.notes?.uid !== req.authUser?.uid ||
+          (rzpOrder.notes?.shippingMethod &&
+            rzpOrder.notes.shippingMethod !== resolvedShipping) ||
           rzpPayment.order_id !== orderId ||
           rzpPayment.currency !== 'INR' ||
           rzpPayment.amount !== rzpOrder.amount ||
@@ -721,17 +1001,24 @@ async function createServer(): Promise<void> {
         if (verifiedAmountINR !== undefined && rzpAmountINR !== verifiedAmountINR) {
           res.status(400).json({
             verified: false,
-            error: 'Paid amount does not match authoritative catalog pricing.',
+            error: 'Paid amount does not match authoritative catalog pricing and delivery fee.',
           });
           return;
         }
         verifiedAmountINR = rzpAmountINR;
+        if (verifiedSubtotalINR === undefined) {
+          verifiedSubtotalINR = Math.max(0, rzpAmountINR - verifiedShippingINR);
+        }
       } else {
         const sandboxEntry = sandboxOrders.get(orderId);
-        if (!sandboxEntry || sandboxEntry.uid !== req.authUser?.uid) {
+        if (
+          !sandboxEntry ||
+          sandboxEntry.uid !== req.authUser?.uid ||
+          sandboxEntry.shippingMethod !== resolvedShipping
+        ) {
           res.status(400).json({
             verified: false,
-            error: 'Sandbox order session expired or belongs to another account.',
+            error: 'Sandbox order session expired or delivery selection mismatch.',
           });
           return;
         }
@@ -746,6 +1033,9 @@ async function createServer(): Promise<void> {
           return;
         }
         verifiedAmountINR = Math.round(sandboxEntry.amountPaise / 100);
+        verifiedSubtotalINR = sandboxEntry.subtotalINR;
+        verifiedShippingINR = sandboxEntry.shippingINR;
+        verifiedShippingMethod = sandboxEntry.shippingMethod;
         sandboxOrders.delete(orderId);
       }
 
@@ -756,6 +1046,9 @@ async function createServer(): Promise<void> {
         razorpayPaymentId: paymentId,
         razorpaySignature: signature,
         verifiedAmountINR,
+        verifiedSubtotalINR,
+        verifiedShippingINR,
+        verifiedShippingMethod,
         verifiedItems,
         verifiedByUid: req.authUser?.uid,
       });
@@ -904,13 +1197,13 @@ async function createServer(): Promise<void> {
     const lines = [
       '# Vrindart — Handcrafted White Cement Idols & Sacred Home Decor',
       '',
-      `> Vrindart (${baseUrl}) is an Indian artisan studio in Muzaffarnagar, Uttar Pradesh crafting hand-cast pure white cement idols (Ganesh, Lakshmi, Baby Ganesha), elephant decor, sacred brass, and spiritual art with complimentary ₹0 pan-India delivery.`,
+      `> Vrindart (${baseUrl}) is an Indian artisan studio in Muzaffarnagar, Uttar Pradesh crafting hand-cast pure white cement idols (Ganesh, Lakshmi, Baby Ganesha), elephant decor, sacred brass, and spiritual art with ₹80 India Post and ₹120 Express Courier pan-India delivery.`,
       '',
       '## Key Storefront Facts',
       `- Website: ${baseUrl}`,
       '- Workshop: Muzaffarnagar, Uttar Pradesh (PIN 251001), India',
       '- Contact: vrindart7@gmail.com',
-      '- Delivery: ₹0 insured delivery across India; cushioned twin-divider box packing',
+      '- Delivery: ₹80 India Post Delivery or ₹120 Other Courier Delivery across India; cushioned twin-divider box packing',
       '- Checkout: Verified Razorpay payments (UPI, Cards, Netbanking) in INR',
       '',
       '## Live Catalog',

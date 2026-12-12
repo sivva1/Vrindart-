@@ -4,6 +4,7 @@ import {
   computeVerifiedTotalINR,
   getRazorpayCredentials,
   verifyFirebaseRequest,
+  verifyTurnstileRequest,
 } from './_security.js';
 
 export default async function handler(req, res) {
@@ -23,9 +24,20 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid request payload.' });
   }
 
+  const turnstileCheck = await verifyTurnstileRequest(req, req.body.turnstileToken);
+  if (!turnstileCheck.ok) {
+    return res.status(403).json({ error: turnstileCheck.error });
+  }
+
+  let subtotalINR = 0;
+  let shippingINR = 0;
+  let shippingMethod = 'india_post';
   let totalINR = 0;
   try {
-    const computed = await computeVerifiedTotalINR(req.body.items);
+    const computed = await computeVerifiedTotalINR(req.body.items, req.body.shippingMethod);
+    subtotalINR = computed.subtotalINR;
+    shippingINR = computed.shippingINR;
+    shippingMethod = computed.shippingMethod;
     totalINR = computed.totalINR;
   } catch (err) {
     return res.status(400).json({ error: err instanceof Error ? err.message : 'Catalog verification failed.' });
@@ -49,6 +61,8 @@ export default async function handler(req, res) {
         uid: authUser.uid,
         store: 'vrindart.in',
         origin: 'Muzaffarnagar, Uttar Pradesh',
+        shippingMethod,
+        shippingINR: String(shippingINR),
       },
     }),
   });
@@ -66,6 +80,9 @@ export default async function handler(req, res) {
     orderId: order.id,
     amount: order.amount,
     amountINR: totalINR,
+    subtotalINR,
+    shippingINR,
+    shippingMethod,
     currency: order.currency,
     keyId,
   });

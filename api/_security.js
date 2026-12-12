@@ -36,6 +36,7 @@ export function applyStrictCors(req, res, methods = 'POST, OPTIONS') {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('CDN-Cache-Control', 'no-store');
 
   const origin = req.headers.origin;
   const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
@@ -188,7 +189,21 @@ export async function isFirestoreCatalogEmpty() {
   return !Array.isArray(data.documents) || data.documents.length === 0;
 }
 
-export async function computeVerifiedTotalINR(items) {
+export const SHIPPING_RATES_INR = {
+  india_post: 80,
+  express_courier: 120,
+};
+
+export function resolveShippingMethod(raw) {
+  if (raw === 'india_post' || raw === 'express_courier') {
+    return raw;
+  }
+  throw new Error('Please select a valid delivery method (India Post ₹80 or Other Courier ₹120).');
+}
+
+export async function computeVerifiedTotalINR(items, shippingMethodRaw) {
+  const shippingMethod = resolveShippingMethod(shippingMethodRaw);
+
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
     throw new Error('Cart must contain between 1 and 25 items.');
   }
@@ -249,12 +264,15 @@ export async function computeVerifiedTotalINR(items) {
     });
   }
 
-  const totalINR = sanitized.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
-  if (!Number.isFinite(totalINR) || totalINR <= 0) {
+  const subtotalINR = sanitized.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
+  if (!Number.isFinite(subtotalINR) || subtotalINR <= 0) {
     throw new Error('Invalid cart total.');
   }
 
-  return { items: sanitized, totalINR };
+  const shippingINR = SHIPPING_RATES_INR[shippingMethod];
+  const totalINR = subtotalINR + shippingINR;
+
+  return { items: sanitized, subtotalINR, shippingINR, shippingMethod, totalINR };
 }
 
 export function getRazorpayCredentials() {
@@ -265,4 +283,50 @@ export function getRazorpayCredentials() {
   const keyId = clean(process.env.RAZORPAY_KEY_ID);
   const keySecret = clean(process.env.RAZORPAY_KEY_SECRET);
   return { keyId, keySecret };
+}
+
+export function getTurnstileCredentials() {
+  const clean = (val) =>
+    typeof val === 'string'
+      ? val.replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim()
+      : '';
+  const siteKey = clean(process.env.TURNSTILE_SITE_KEY || process.env.VITE_TURNSTILE_SITE_KEY);
+  const secretKey = clean(process.env.TURNSTILE_SECRET_KEY);
+  return { siteKey, secretKey };
+}
+
+export function getClientIp(req) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim().slice(0, 80);
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim().slice(0, 80);
+  return '';
+}
+
+export async function verifyTurnstileRequest(req, token) {
+  const { secretKey } = getTurnstileCredentials();
+  if (!secretKey) return { ok: true, skipped: true };
+  if (typeof token !== 'string' || token.trim().length < 10 || token.length > 4096) {
+    return { ok: false, error: 'Please complete the Cloudflare security check before paying.' };
+  }
+
+  const formBody = new URLSearchParams();
+  formBody.set('secret', secretKey);
+  formBody.set('response', token.trim());
+  const clientIp = getClientIp(req);
+  if (clientIp) formBody.set('remoteip', clientIp);
+
+  const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formBody.toString(),
+  });
+  if (!resp.ok) {
+    return { ok: false, error: 'Unable to verify Cloudflare security token. Please retry.' };
+  }
+  const outcome = await resp.json();
+  if (!outcome?.success) {
+    return { ok: false, error: 'Cloudflare security verification failed or expired. Please retry.' };
+  }
+  return { ok: true, skipped: false };
 }

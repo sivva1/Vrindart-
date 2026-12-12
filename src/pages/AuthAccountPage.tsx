@@ -3,7 +3,12 @@ import { LogOut, Mail, Package, Shield, Star, UserCheck, X } from 'lucide-react'
 import { useStore } from '../context/StoreContext';
 import { formatINR, formatTimestamp } from '../lib/format';
 import { lookupIndianPincode } from '../lib/pincode';
-import { ORDER_STATUSES, type ProductReview } from '../types';
+import {
+  IndiaPostLogo,
+  IndiaPostPickupNotice,
+  UnboxingVideoNotice,
+} from '../components/DeliveryBadges';
+import { getShippingMethodLabel, ORDER_STATUSES, type ProductReview } from '../types';
 
 interface ReviewModalTarget {
   orderId: string;
@@ -406,6 +411,8 @@ export function AuthAccountPage() {
         <section className="lg:col-span-7 space-y-5">
           <h2 className="font-serif text-xl font-medium text-[#1C1A17]">Your Orders</h2>
 
+          <UnboxingVideoNotice variant="compact" />
+
           {userOrders.length === 0 ? (
             <div className="bg-white border border-black/8 p-10 text-center">
               <Package className="w-8 h-8 text-[#C5A059] mx-auto mb-3 stroke-[1.3]" />
@@ -512,6 +519,17 @@ export function AuthAccountPage() {
                       <span>
                         Razorpay Ref: <strong className="text-[#1C1A17]">{order.razorpayPaymentId}</strong>
                       </span>
+                      {(order.shippingMethod || typeof order.shippingCost === 'number') && (
+                        <span className="inline-flex items-center gap-1.5">
+                          {order.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
+                          <span>
+                            {getShippingMethodLabel(order.shippingMethod)}:{' '}
+                            <strong className="text-[#1C1A17] tabular-nums">
+                              {formatINR(order.shippingCost ?? 0)}
+                            </strong>
+                          </span>
+                        </span>
+                      )}
                       <a
                         href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
                           `Order Support #${order.id.slice(-8).toUpperCase()}`
@@ -526,6 +544,10 @@ export function AuthAccountPage() {
                       Total: {formatINR(order.totalAmount)}
                     </span>
                   </div>
+
+                  {order.shippingMethod === 'india_post' && (
+                    <IndiaPostPickupNotice compact />
+                  )}
                 </article>
                 );
               })}

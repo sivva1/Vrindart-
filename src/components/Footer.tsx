@@ -95,6 +95,19 @@ export function Footer() {
                   vrindart7@gmail.com
                 </a>
               </p>
+              <div className="mt-2 p-3 bg-[#15352C] border border-[#C5A059]/35 text-xs text-[#FAF7F2] space-y-1 leading-relaxed">
+                <p className="font-semibold text-[#FDE68A]">
+                  Damage Refund Policy (Mandatory):
+                </p>
+                <p className="text-[#D5CFC4]">
+                  Refund or free replacement for transit damage is valid <strong>only</strong> with
+                  an uncut 360° unboxing video from sealed parcel opening.
+                </p>
+                <p className="text-[#D5CFC4] pt-0.5">
+                  India Post (₹80): If undelivered at doorstep, collect from your nearest Post
+                  Office.
+                </p>
+              </div>
               <div className="pt-2 flex items-center gap-5">
                 <a
                   href="/auth"
@@ -123,7 +136,9 @@ export function Footer() {
 
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#A9A398]">
           <p>© {new Date().getFullYear()} Vrindart · vrindart.in. All rights reserved.</p>
-          <p>Insured white-glove delivery across India · Certified handcrafted provenance</p>
+          <p>
+            India Post (₹80) & Other Courier (₹120) · Unboxing video required for damage refunds
+          </p>
         </div>
       </div>
     </footer>

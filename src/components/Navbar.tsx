@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Menu, Search, ShoppingBag, User as UserIcon, X } from 'lucide-react';
+import { Menu, Search, ShieldCheck, ShoppingBag, User as UserIcon, Video, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../lib/format';
+import { IndiaPostLogo, IndiaPostPickupNotice, UnboxingVideoNotice } from './DeliveryBadges';
 
 export function Navbar() {
   const {
@@ -17,6 +18,7 @@ export function Navbar() {
   } = useStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
@@ -24,6 +26,7 @@ export function Navbar() {
       if (e.key === 'Escape') {
         setSearchOpen(false);
         setMobileMenuOpen(false);
+        setPolicyModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -48,7 +51,31 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAF7F2]/90 border-b border-black/8">
+      <div className="bg-[#0D261F] text-[#FAF7F2] border-b border-[#C5A059]/30 print:hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Video className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
+            <p className="truncate">
+              <strong className="text-[#FDE68A]">Unboxing Video Mandatory:</strong> Product damage
+              refund / replacement is valid <strong>only</strong> with an uncut opening video.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden md:inline text-[#D5CFC4]">
+              India Post ₹80 (Collect at Post Office if undelivered) · Courier ₹120
+            </span>
+            <button
+              type="button"
+              onClick={() => setPolicyModalOpen(true)}
+              className="underline underline-offset-4 decoration-[#C5A059] text-[#FDE68A] hover:text-white font-medium whitespace-nowrap"
+            >
+              Read Policy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAF7F2]/90 border-b border-black/8 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
@@ -275,6 +302,76 @@ export function Navbar() {
                   </button>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unboxing Refund & Delivery Policy Modal */}
+      {policyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setPolicyModalOpen(false)}
+            className="fixed inset-0 bg-[#0D261F]/55 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 w-full max-w-lg bg-[#FAF7F2] border border-black/15 p-6 sm:p-7 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-black/10">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#8E6F36]">
+                  Patron Protection & Shipping Rules
+                </p>
+                <h2 className="font-serif text-2xl font-medium text-[#1C1A17] mt-0.5">
+                  Unboxing Video & Delivery Policy
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPolicyModalOpen(false)}
+                aria-label="Close policy modal"
+                className="p-1.5 text-[#5C574F] hover:text-[#1C1A17]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <UnboxingVideoNotice />
+
+            <div className="bg-white border border-black/8 p-4 space-y-2 text-xs text-[#47423B]">
+              <p className="font-semibold text-[#1C1A17] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#C5A059]" />
+                <span>3 Steps for Smooth Damage Claims</span>
+              </p>
+              <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                <li>Start recording before breaking the outer tape or postal seal.</li>
+                <li>Show the printed shipping label and all 6 sides of the box clearly.</li>
+                <li>
+                  Email the uncut video within 48 hours of delivery to{' '}
+                  <a href="mailto:vrindart7@gmail.com" className="text-[#0D261F] underline">
+                    vrindart7@gmail.com
+                  </a>
+                  .
+                </li>
+              </ol>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#1C1A17]">
+                  Delivery Partners (Pan-India)
+                </span>
+                <IndiaPostLogo compact />
+              </div>
+              <IndiaPostPickupNotice />
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setPolicyModalOpen(false)}
+                className="px-6 py-2.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30]"
+              >
+                Understood
+              </button>
             </div>
           </div>
         </div>

@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { VRINDART_FAQ_ITEMS } from '../components/SeoHead';
+import { IndiaPostLogo, UnboxingVideoNotice } from '../components/DeliveryBadges';
 
 export function HomePage() {
   const { navigate, products } = useStore();
@@ -84,9 +85,18 @@ export function HomePage() {
               <p className="text-xs text-[#6B655C] mt-1">Compact 10 × 8 × 6 cm bubble-wrapped box</p>
             </div>
             <div>
-              <p className="font-serif text-base font-medium text-[#1C1A17]">Complimentary Delivery</p>
-              <p className="text-xs text-[#6B655C] mt-1">₹0 delivery across India, insured transit</p>
+              <div className="flex items-center gap-2">
+                <p className="font-serif text-base font-medium text-[#1C1A17]">India Post & Courier</p>
+                <IndiaPostLogo compact />
+              </div>
+              <p className="text-xs text-[#6B655C] mt-1">
+                ₹80 India Post (collect at Post Office if undelivered) · ₹120 Courier
+              </p>
             </div>
+          </div>
+
+          <div className="mt-6">
+            <UnboxingVideoNotice variant="compact" />
           </div>
         </div>
       </section>

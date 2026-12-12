@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { Heart, Search, SlidersHorizontal } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
+import { IndiaPostLogo, UnboxingVideoNotice } from '../components/DeliveryBadges';
 import { PRODUCT_CATEGORIES } from '../types';
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
@@ -156,8 +157,24 @@ export function ShopPage({
         </div>
       </div>
 
+      {/* Policy & Delivery Notice Strip */}
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-8">
+          <UnboxingVideoNotice variant="compact" />
+        </div>
+        <div className="lg:col-span-4 bg-white border border-black/8 p-3.5 flex items-center justify-between gap-3 text-xs text-[#47423B]">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-[#1C1A17]">India Post ₹80 · Courier ₹120</p>
+            <p className="text-[11px] text-[#5C574F]">
+              Collect from nearest Post Office if doorstep delivery is missed.
+            </p>
+          </div>
+          <IndiaPostLogo compact />
+        </div>
+      </div>
+
       {/* Product Grid or Skeletons */}
-      <div className="pt-10">
+      <div className="pt-8">
         {productsLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {[1, 2, 3, 4, 5, 6].map((idx) => (

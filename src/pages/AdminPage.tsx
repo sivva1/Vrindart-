@@ -17,7 +17,9 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp, sanitizeImageUrl } from '../lib/format';
+import { IndiaPostLogo } from '../components/DeliveryBadges';
 import {
+  getShippingMethodLabel,
   ORDER_STATUSES,
   PRODUCT_CATEGORIES,
   type OrderRecord,
@@ -578,8 +580,18 @@ export function AdminPage() {
                           {order.customerEmail} · {order.shippingAddress}, {order.city},{' '}
                           {order.state} {order.pincode}
                         </p>
-                        <p className="text-xs text-[#47423B] pt-1">
-                          {order.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}
+                        <p className="text-xs text-[#47423B] pt-1 flex flex-wrap items-center gap-1.5">
+                          <span>{order.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}</span>
+                          {(order.shippingMethod || typeof order.shippingCost === 'number') && (
+                            <span className="inline-flex items-center gap-1.5 text-[#0D261F] font-medium">
+                              <span aria-hidden="true">·</span>
+                              {order.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
+                              <span>
+                                {getShippingMethodLabel(order.shippingMethod)} (
+                                {formatINR(order.shippingCost ?? 0)})
+                              </span>
+                            </span>
+                          )}
                         </p>
                       </div>
 
@@ -1264,35 +1276,61 @@ export function AdminPage() {
               </div>
 
               {/* Invoice Totals */}
-              <div className="flex justify-end">
-                <div className="w-full sm:w-72 space-y-2 text-xs">
-                  <div className="flex justify-between text-[#5C574F]">
-                    <span>Items Subtotal</span>
-                    <span className="tabular-nums font-medium text-[#1C1A17]">
-                      {formatINR(
-                        invoiceOrder.items.reduce((sum, item) => sum + item.price * item.qty, 0)
-                      )}
-                    </span>
+              {(() => {
+                const itemsSubtotal =
+                  invoiceOrder.subtotalAmount ??
+                  invoiceOrder.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+                const deliveryCharge =
+                  invoiceOrder.shippingCost ??
+                  Math.max(0, invoiceOrder.totalAmount - itemsSubtotal);
+                const deliveryLabel = invoiceOrder.shippingMethod
+                  ? getShippingMethodLabel(invoiceOrder.shippingMethod)
+                  : 'Cushioned Packing & Delivery';
+                return (
+                  <div className="flex justify-end">
+                    <div className="w-full sm:w-80 space-y-2 text-xs">
+                      <div className="flex justify-between text-[#5C574F]">
+                        <span>Items Subtotal</span>
+                        <span className="tabular-nums font-medium text-[#1C1A17]">
+                          {formatINR(itemsSubtotal)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-[#5C574F]">
+                        <span className="inline-flex items-center gap-1.5">
+                          {invoiceOrder.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
+                          <span>{deliveryLabel}</span>
+                        </span>
+                        <span className="tabular-nums font-medium text-[#0D261F]">
+                          {deliveryCharge === 0 ? 'Free (₹0)' : formatINR(deliveryCharge)}
+                        </span>
+                      </div>
+                      <div className="pt-2.5 border-t border-black/15 flex justify-between items-baseline text-sm font-semibold text-[#1C1A17]">
+                        <span>Grand Total Paid (INR)</span>
+                        <span className="text-base text-[#0D261F] tabular-nums">
+                          {formatINR(invoiceOrder.totalAmount)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-[#5C574F]">
-                    <span>Cushioned Packing & Delivery</span>
-                    <span className="tabular-nums font-medium text-[#0D261F]">Free (₹0)</span>
-                  </div>
-                  <div className="pt-2.5 border-t border-black/15 flex justify-between items-baseline text-sm font-semibold text-[#1C1A17]">
-                    <span>Grand Total Paid (INR)</span>
-                    <span className="text-base text-[#0D261F] tabular-nums">
-                      {formatINR(invoiceOrder.totalAmount)}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
-              {/* Declaration Footer */}
-              <div className="pt-6 border-t border-black/12 text-[11px] text-[#6B655C] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <p>
-                  Handcrafted in Muzaffarnagar, Uttar Pradesh · Packed in multi-layer cushioned box.
+              {/* Declaration & Policy Footer */}
+              <div className="pt-6 border-t border-black/12 space-y-2 text-[11px] text-[#5C574F]">
+                <p className="font-semibold text-[#1C1A17]">
+                  Unboxing Video Policy: Any claim for transit damage or missing item refund/replacement is valid ONLY with a continuous, uncut 360° unboxing video starting from the sealed parcel.
                 </p>
-                <p>Verified digital bill · vrindart.in</p>
+                {invoiceOrder.shippingMethod === 'india_post' && (
+                  <p>
+                    India Post Delivery Note: If doorstep delivery is missed or unavailable, please collect your parcel from the nearest Post Office with your tracking number & ID.
+                  </p>
+                )}
+                <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[#6B655C]">
+                  <p>
+                    Handcrafted in Muzaffarnagar, Uttar Pradesh · Packed in multi-layer cushioned box.
+                  </p>
+                  <p>Verified digital bill · vrindart.in</p>
+                </div>
               </div>
             </div>
           </div>

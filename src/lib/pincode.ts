@@ -1,41 +1,78 @@
+import type { ShippingMethod } from '../types';
+
+export interface PostOfficeBranch {
+  name: string;
+  branchType: string;
+  deliveryStatus: string;
+  district: string;
+  division: string;
+  state: string;
+}
+
+export interface ShippingMethodEstimate {
+  rateINR: number;
+  etaLabel: string;
+  dateWindow: string;
+}
+
 export interface PincodeLookupResult {
   valid: boolean;
   pincode: string;
   state: string;
+  district?: string;
   cityHint?: string;
   etaLabel: string;
   zoneLabel: string;
+  source?: 'india_post_api' | 'zone_estimate';
+  postOffices?: PostOfficeBranch[];
+  estimates?: Record<ShippingMethod, ShippingMethodEstimate>;
+  error?: string;
 }
 
-const CITY_PREFIX_MAP: Record<string, { city: string; state: string; days: string }> = {
-  '251': { city: 'Muzaffarnagar', state: 'Uttar Pradesh', days: '1–2 business days' },
-  '250': { city: 'Meerut', state: 'Uttar Pradesh', days: '1–2 business days' },
-  '247': { city: 'Saharanpur', state: 'Uttar Pradesh', days: '1–2 business days' },
-  '244': { city: 'Moradabad', state: 'Uttar Pradesh', days: '2–3 business days' },
-  '201': { city: 'Noida / Ghaziabad', state: 'Uttar Pradesh', days: '2–3 business days' },
-  '110': { city: 'New Delhi', state: 'Delhi', days: '2–3 business days' },
-  '122': { city: 'Gurugram', state: 'Haryana', days: '2–3 business days' },
-  '121': { city: 'Faridabad', state: 'Haryana', days: '2–3 business days' },
-  '248': { city: 'Dehradun', state: 'Uttarakhand', days: '2–3 business days' },
-  '226': { city: 'Lucknow', state: 'Uttar Pradesh', days: '3–4 business days' },
-  '208': { city: 'Kanpur', state: 'Uttar Pradesh', days: '3–4 business days' },
-  '282': { city: 'Agra', state: 'Uttar Pradesh', days: '2–3 business days' },
-  '281': { city: 'Mathura / Vrindavan', state: 'Uttar Pradesh', days: '2–3 business days' },
-  '221': { city: 'Varanasi', state: 'Uttar Pradesh', days: '3–4 business days' },
-  '160': { city: 'Chandigarh', state: 'Chandigarh', days: '2–3 business days' },
-  '141': { city: 'Ludhiana', state: 'Punjab', days: '3–4 business days' },
-  '302': { city: 'Jaipur', state: 'Rajasthan', days: '3–4 business days' },
-  '380': { city: 'Ahmedabad', state: 'Gujarat', days: '4–5 business days' },
-  '400': { city: 'Mumbai', state: 'Maharashtra', days: '4–5 business days' },
-  '411': { city: 'Pune', state: 'Maharashtra', days: '4–5 business days' },
-  '560': { city: 'Bengaluru', state: 'Karnataka', days: '4–5 business days' },
-  '500': { city: 'Hyderabad', state: 'Telangana', days: '4–5 business days' },
-  '600': { city: 'Chennai', state: 'Tamil Nadu', days: '5–6 business days' },
-  '700': { city: 'Kolkata', state: 'West Bengal', days: '4–5 business days' },
-  '462': { city: 'Bhopal', state: 'Madhya Pradesh', days: '3–4 business days' },
-  '452': { city: 'Indore', state: 'Madhya Pradesh', days: '3–4 business days' },
-  '800': { city: 'Patna', state: 'Bihar', days: '4–5 business days' },
+const CITY_PREFIX_MAP: Record<
+  string,
+  { city: string; state: string; indiaPost: [number, number]; courier: [number, number] }
+> = {
+  '251': { city: 'Muzaffarnagar', state: 'Uttar Pradesh', indiaPost: [3, 5], courier: [2, 4] },
+  '250': { city: 'Meerut', state: 'Uttar Pradesh', indiaPost: [3, 5], courier: [2, 4] },
+  '247': { city: 'Saharanpur', state: 'Uttar Pradesh', indiaPost: [3, 5], courier: [2, 4] },
+  '244': { city: 'Moradabad', state: 'Uttar Pradesh', indiaPost: [4, 6], courier: [3, 4] },
+  '201': { city: 'Noida / Ghaziabad', state: 'Uttar Pradesh', indiaPost: [4, 6], courier: [3, 4] },
+  '110': { city: 'New Delhi', state: 'Delhi', indiaPost: [4, 6], courier: [3, 4] },
+  '122': { city: 'Gurugram', state: 'Haryana', indiaPost: [4, 6], courier: [3, 4] },
+  '121': { city: 'Faridabad', state: 'Haryana', indiaPost: [4, 6], courier: [3, 4] },
+  '248': { city: 'Dehradun', state: 'Uttarakhand', indiaPost: [4, 6], courier: [3, 4] },
+  '226': { city: 'Lucknow', state: 'Uttar Pradesh', indiaPost: [5, 8], courier: [4, 6] },
+  '208': { city: 'Kanpur', state: 'Uttar Pradesh', indiaPost: [5, 8], courier: [4, 6] },
+  '282': { city: 'Agra', state: 'Uttar Pradesh', indiaPost: [5, 7], courier: [3, 5] },
+  '281': { city: 'Mathura / Vrindavan', state: 'Uttar Pradesh', indiaPost: [5, 7], courier: [3, 5] },
+  '221': { city: 'Varanasi', state: 'Uttar Pradesh', indiaPost: [6, 8], courier: [4, 6] },
+  '160': { city: 'Chandigarh', state: 'Chandigarh', indiaPost: [5, 7], courier: [3, 5] },
+  '141': { city: 'Ludhiana', state: 'Punjab', indiaPost: [5, 8], courier: [4, 6] },
+  '302': { city: 'Jaipur', state: 'Rajasthan', indiaPost: [5, 8], courier: [4, 6] },
+  '380': { city: 'Ahmedabad', state: 'Gujarat', indiaPost: [7, 10], courier: [5, 7] },
+  '400': { city: 'Mumbai', state: 'Maharashtra', indiaPost: [7, 10], courier: [5, 7] },
+  '411': { city: 'Pune', state: 'Maharashtra', indiaPost: [7, 10], courier: [5, 8] },
+  '560': { city: 'Bengaluru', state: 'Karnataka', indiaPost: [8, 12], courier: [6, 8] },
+  '500': { city: 'Hyderabad', state: 'Telangana', indiaPost: [8, 11], courier: [5, 8] },
+  '600': { city: 'Chennai', state: 'Tamil Nadu', indiaPost: [8, 12], courier: [6, 9] },
+  '700': { city: 'Kolkata', state: 'West Bengal', indiaPost: [7, 10], courier: [5, 8] },
+  '462': { city: 'Bhopal', state: 'Madhya Pradesh', indiaPost: [6, 8], courier: [4, 6] },
+  '452': { city: 'Indore', state: 'Madhya Pradesh', indiaPost: [6, 8], courier: [4, 6] },
+  '800': { city: 'Patna', state: 'Bihar', indiaPost: [7, 10], courier: [5, 8] },
 };
+
+function addBusinessDaysLabel(days: number): string {
+  const date = new Date();
+  let added = 0;
+  while (added < days) {
+    date.setDate(date.getDate() + 1);
+    if (date.getDay() !== 0) {
+      added += 1;
+    }
+  }
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
 
 function inferStateFromTwoDigits(twoDigits: number): string {
   if (twoDigits === 11) return 'Delhi';
@@ -78,29 +115,113 @@ export function lookupIndianPincode(rawPin: string): PincodeLookupResult {
   const twoDigits = Number(clean.slice(0, 2));
   const state = cityMatch?.state || inferStateFromTwoDigits(twoDigits);
 
-  let etaLabel = '5–7 business days';
-  let zoneLabel = 'Pan-India Insured Dispatch';
+  let ipRange: [number, number] = [7, 10];
+  let crRange: [number, number] = [5, 8];
+  let zoneLabel = `Pan-India · ${state}`;
 
   if (cityMatch) {
-    etaLabel = cityMatch.days;
+    ipRange = cityMatch.indiaPost;
+    crRange = cityMatch.courier;
     zoneLabel = `${cityMatch.city}, ${cityMatch.state}`;
-  } else if (twoDigits >= 11 && twoDigits <= 28) {
-    etaLabel = '2–4 business days';
-    zoneLabel = `North India · ${state}`;
-  } else if (twoDigits >= 30 && twoDigits <= 49) {
-    etaLabel = '4–5 business days';
-    zoneLabel = `West & Central · ${state}`;
-  } else if (twoDigits >= 50 && twoDigits <= 85) {
-    etaLabel = '4–6 business days';
-    zoneLabel = `Express Parcel · ${state}`;
+  } else if (
+    twoDigits === 17 ||
+    twoDigits === 18 ||
+    twoDigits === 19 ||
+    twoDigits === 78 ||
+    twoDigits === 79 ||
+    prefix3 === '682' ||
+    prefix3 === '744'
+  ) {
+    ipRange = [10, 15];
+    crRange = [8, 12];
+    zoneLabel = `Hills / NE / Islands · ${state}`;
+  } else if (
+    (twoDigits >= 11 && twoDigits <= 16) ||
+    (twoDigits >= 20 && twoDigits <= 34) ||
+    (twoDigits >= 45 && twoDigits <= 48)
+  ) {
+    ipRange = [5, 8];
+    crRange = [4, 6];
+    zoneLabel = `North & Central Plains · ${state}`;
+  } else if (twoDigits >= 50 && twoDigits <= 69) {
+    ipRange = [8, 12];
+    crRange = [6, 9];
+    zoneLabel = `South India · ${state}`;
+  } else {
+    ipRange = [7, 10];
+    crRange = [5, 8];
+    zoneLabel = `West & East India · ${state}`;
   }
+
+  const indiaPostEta = `${ipRange[0]}–${ipRange[1]} business days`;
+  const courierEta = `${crRange[0]}–${crRange[1]} business days`;
 
   return {
     valid: true,
     pincode: clean,
     state,
     cityHint: cityMatch?.city,
-    etaLabel,
+    etaLabel: indiaPostEta,
     zoneLabel,
+    source: 'zone_estimate',
+    estimates: {
+      india_post: {
+        rateINR: 80,
+        etaLabel: indiaPostEta,
+        dateWindow: `${addBusinessDaysLabel(ipRange[0])} – ${addBusinessDaysLabel(ipRange[1])}`,
+      },
+      express_courier: {
+        rateINR: 120,
+        etaLabel: courierEta,
+        dateWindow: `${addBusinessDaysLabel(crRange[0])} – ${addBusinessDaysLabel(crRange[1])}`,
+      },
+    },
   };
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export async function lookupIndianPincodeLive(rawPin: string): Promise<PincodeLookupResult> {
+  const baseline = lookupIndianPincode(rawPin);
+  if (!baseline.valid) {
+    return {
+      ...baseline,
+      error: 'Please enter a valid 6-digit Indian PIN code (starting with 1–8).',
+    };
+  }
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/pincode?pin=${encodeURIComponent(baseline.pincode)}`);
+    const data = (await resp.json()) as PincodeLookupResult;
+    if (resp.status === 404 || data.valid === false) {
+      return {
+        valid: false,
+        pincode: baseline.pincode,
+        state: '',
+        etaLabel: '',
+        zoneLabel: '',
+        error: data.error || `PIN code ${baseline.pincode} was not found in India Post directory.`,
+      };
+    }
+    if (!resp.ok) {
+      return baseline;
+    }
+
+    const postOffices = Array.isArray(data.postOffices) ? data.postOffices : [];
+    const primary = postOffices[0];
+    return {
+      valid: true,
+      pincode: baseline.pincode,
+      state: data.state || primary?.state || baseline.state,
+      district: data.district || primary?.district || baseline.cityHint,
+      cityHint: data.district || primary?.district || baseline.cityHint,
+      etaLabel: data.estimates?.india_post?.etaLabel || baseline.etaLabel,
+      zoneLabel: data.zoneLabel || baseline.zoneLabel,
+      source: data.source || 'zone_estimate',
+      postOffices,
+      estimates: data.estimates || baseline.estimates,
+    };
+  } catch {
+    return baseline;
+  }
 }

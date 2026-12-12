@@ -19,9 +19,9 @@ export const VRINDART_FAQ_ITEMS: { question: string; answer: string }[] = [
       'Every idol pair ships inside a dedicated 10 × 8 × 6 cm cushioned twin-divider box with individual bubble compartments protecting each crown, trunk, and lotus pedestal throughout transit.',
   },
   {
-    question: 'Does Vrindart charge extra for delivery across India?',
+    question: 'What are the delivery charges, transit times, and damage refund policy?',
     answer:
-      'No. Vrindart includes complimentary ₹0 insured delivery across Indian PIN codes directly from our Muzaffarnagar, Uttar Pradesh workshop, with Razorpay verified UPI, card, and netbanking checkout.',
+      'Vrindart offers two pan-India delivery options from Muzaffarnagar (251001): India Post Registered Parcel for ₹80 (3–12+ business days by region; if doorstep delivery is missed or unavailable, collect from your nearest Post Office) or Other Courier Delivery for ₹120 (2–9+ business days). Claims for transit damage refunds or replacements are valid ONLY with a continuous, uncut 360-degree unboxing video starting from the sealed parcel.',
   },
   {
     question: 'Can I buy unpainted white cement idols for DIY painting?',
@@ -153,7 +153,7 @@ export function SeoHead() {
 
     let title = 'Vrindart — Handcrafted White Cement Idols & Spiritual Art';
     let description =
-      'Shop hand-cast white cement Ganesh-Lakshmi idols, Baby Ganesha murtis, elephant decor, and brass from Vrindart Muzaffarnagar with ₹0 delivery.';
+      'Shop hand-cast white cement Ganesh-Lakshmi idols, Baby Ganesha murtis, elephant decor, and brass from Vrindart Muzaffarnagar (India Post ₹80 / Courier ₹120).';
     let canonical = baseCanonical;
     let robots = 'index, follow, max-image-preview:large, max-snippet:-1';
     let ogType = 'website';
@@ -201,11 +201,11 @@ export function SeoHead() {
 
       if (cat) {
         title = `${cat} — Handcrafted by Vrindart Studio`;
-        description = `Explore ${cat} handcrafted in Muzaffarnagar, UP by Vrindart. Pure white cement finish, cushioned box packing, and ₹0 India delivery.`;
+        description = `Explore ${cat} handcrafted in Muzaffarnagar, UP by Vrindart. Pure white cement finish, cushioned box packing, and India Post ₹80 / Courier ₹120 delivery.`;
         canonical = `${origin}/shop?category=${encodeURIComponent(cat)}`;
       } else if (searchQ) {
         title = `Search “${searchQ}” — Vrindart Collection`;
-        description = `Browse handcrafted white cement idols and spiritual decor matching “${searchQ}” at Vrindart with ₹0 pan-India delivery.`;
+        description = `Browse handcrafted white cement idols and spiritual decor matching “${searchQ}” at Vrindart with India Post ₹80 / Courier ₹120 delivery.`;
         canonical = `${origin}/shop`;
         robots = 'noindex, follow';
       } else {
@@ -257,7 +257,7 @@ export function SeoHead() {
           ? `${product.title.slice(0, 47).trim()}…`
           : product.title;
         title = `${cleanTitle} | Vrindart`;
-        description = `₹${product.price.toLocaleString('en-IN')} · ${product.subtitle}. Crafted in Muzaffarnagar with cushioned box packing & ₹0 delivery across India.`.slice(
+        description = `₹${product.price.toLocaleString('en-IN')} · ${product.subtitle}. Crafted in Muzaffarnagar with cushioned box packing (India Post ₹80 / Courier ₹120).`.slice(
           0,
           160
         );
@@ -308,7 +308,7 @@ export function SeoHead() {
               '@type': 'OfferShippingDetails',
               shippingRate: {
                 '@type': 'MonetaryAmount',
-                value: '0',
+                value: '80',
                 currency: 'INR',
               },
               shippingDestination: {
@@ -369,7 +369,7 @@ export function SeoHead() {
       }
     } else if (route.page === 'cart') {
       title = 'Shopping Bag & Checkout | Vrindart';
-      description = 'Complete your verified Razorpay order with complimentary insured delivery across India from Vrindart Studio.';
+      description = 'Complete your verified Razorpay order with India Post (₹80) or Other Courier (₹120) pan-India delivery from Vrindart Studio.';
       canonical = `${origin}/cart`;
       robots = 'noindex, nofollow';
     } else if (route.page === 'auth') {

@@ -13,13 +13,17 @@ import {
   ShieldCheck,
   Star,
   Trash2,
-  Truck,
   ZoomIn,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatINR, formatTimestamp } from '../lib/format';
-import { lookupIndianPincode } from '../lib/pincode';
 import { ProductCard } from '../components/ProductCard';
+import { DeliveryEstimator } from '../components/DeliveryEstimator';
+import {
+  IndiaPostLogo,
+  IndiaPostPickupNotice,
+  UnboxingVideoNotice,
+} from '../components/DeliveryBadges';
 
 export function ProductDetailPage({ productId }: { productId: string }) {
   const {
@@ -43,8 +47,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
-  const [pinInput, setPinInput] = useState('');
-  const [checkedPin, setCheckedPin] = useState('');
   const [openAccordion, setOpenAccordion] = useState<'dimensions' | 'care' | 'shipping'>(
     'dimensions'
   );
@@ -64,23 +66,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   }, [product?.id]);
 
   useEffect(() => {
-    if (userProfile?.pincode && !pinInput) {
-      setPinInput(userProfile.pincode);
-      setCheckedPin(userProfile.pincode);
-    }
-  }, [userProfile?.pincode, pinInput]);
-
-  useEffect(() => {
     const defaultName = userProfile?.displayName || user?.displayName || '';
     const defaultCity = userProfile?.city || '';
     if (defaultName && !reviewerName) setReviewerName(defaultName);
     if (defaultCity && !reviewerCity) setReviewerCity(defaultCity);
   }, [userProfile?.displayName, userProfile?.city, user?.displayName, reviewerName, reviewerCity]);
-
-  const pinLookup = useMemo(
-    () => (checkedPin ? lookupIndianPincode(checkedPin) : null),
-    [checkedPin]
-  );
 
   const productReviews = useMemo(
     () => (product ? reviews.filter((r) => r.productId === product.id) : []),
@@ -173,11 +163,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     if (outOfStock) return;
     addToCart(product, qty, false);
     navigate({ page: 'cart' });
-  };
-
-  const handlePinCheck = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCheckedPin(pinInput.trim());
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -376,8 +361,8 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 <span>Double bubble-wrapped in divided transit box</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Truck className="w-4 h-4 text-[#C5A059] shrink-0" />
-                <span>Free delivery · Dispatched from Muzaffarnagar, UP</span>
+                <IndiaPostLogo compact />
+                <span>India Post ₹80 / Courier ₹120 · Nearest Post Office pickup if undelivered</span>
               </div>
             </div>
           </div>
@@ -446,9 +431,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 <span className="font-medium text-[#1C1A17] mt-0.5 block">{product.dimensions}</span>
               </div>
               <div>
-                <span className="text-[#6B655C] block">Packing Protection</span>
+                <span className="text-[#6B655C] block">Packing & Delivery</span>
                 <span className="font-medium text-[#1C1A17] mt-0.5 block">
-                  Cushioned divider box · ₹0 shipping
+                  Cushioned box · India Post ₹80 / Courier ₹120
                 </span>
               </div>
             </div>
@@ -502,55 +487,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               </div>
             </div>
 
-            {/* Delivery Estimator by Indian PIN Code */}
-            <div className="bg-white border border-black/8 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-[#1C1A17]">
-                  <MapPin className="w-3.5 h-3.5 text-[#C5A059]" />
-                  <span>Check Delivery Time by PIN Code</span>
-                </div>
-                <span className="text-[11px] text-[#0D261F] font-medium">Free Delivery (₹0)</span>
-              </div>
+            {/* Mandatory Unboxing Video Policy */}
+            <UnboxingVideoNotice variant="compact" />
 
-              <form onSubmit={handlePinCheck} className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Enter 6-digit PIN (e.g. 251001)"
-                  aria-label="Enter delivery PIN code"
-                  className="flex-1 px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs text-[#1C1A17] focus:outline-none focus:border-[#0D261F] tabular-nums"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors shrink-0"
-                >
-                  Check
-                </button>
-              </form>
-
-              {pinLookup && (
-                pinLookup.valid ? (
-                  <div className="flex items-start gap-2 text-xs text-[#0D261F] bg-[#F2ECE1]/60 p-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#C5A059] shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-medium">
-                        {pinLookup.zoneLabel} ({pinLookup.pincode}) — Arrives in {pinLookup.etaLabel}
-                      </p>
-                      <p className="text-[11px] text-[#5C574F] mt-0.5">
-                        Dispatched within 48 hrs from Muzaffarnagar, UP in cushioned divider box.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#8C2F2F]">
-                    Please enter a valid 6-digit Indian PIN code (e.g. 110001, 251001, 400001).
-                  </p>
-                )
-              )}
-            </div>
+            {/* Interactive Live Delivery & Post Office Estimator */}
+            <DeliveryEstimator initialPincode={userProfile?.pincode} />
 
             {/* Accordion Specifications */}
             <div className="pt-2 border-t border-black/10 divide-y divide-black/10">
@@ -606,14 +547,19 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   />
                 </button>
                 {openAccordion === 'shipping' && (
-                  <div className="pb-4 text-sm text-[#5C574F] leading-relaxed space-y-2">
+                  <div className="pb-4 text-sm text-[#5C574F] leading-relaxed space-y-2.5">
                     <p>
-                      Dispatched from our Muzaffarnagar, Uttar Pradesh studio in custom foam-lined
-                      packaging within 48 hours. Complimentary pan-India shipping on all orders.
+                      Packed within 1–2 business days at our Muzaffarnagar, Uttar Pradesh studio
+                      (251001) in custom foam-lined boxes. Choose India Post Registered Parcel (₹80)
+                      or Other Courier Delivery (₹120) at checkout.
                     </p>
-                    <p className="flex items-center gap-1.5 text-xs text-[#0D261F]">
-                      <Package className="w-3.5 h-3.5 text-[#C5A059]" />
-                      <span>Transit damage? Instant free replacement via vrindart7@gmail.com</span>
+                    <IndiaPostPickupNotice compact />
+                    <p className="flex items-start gap-1.5 text-xs text-[#0D261F]">
+                      <Package className="w-3.5 h-3.5 text-[#C5A059] shrink-0 mt-0.5" />
+                      <span>
+                        Damage refund or replacement is <strong>only valid</strong> with an uncut
+                        360° unboxing video from sealed parcel opening sent to vrindart7@gmail.com.
+                      </span>
                     </p>
                   </div>
                 )}

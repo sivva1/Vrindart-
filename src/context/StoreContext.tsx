@@ -566,6 +566,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await signOut(auth);
     setUserProfile(null);
+    setUserOrders([]);
     showToast('You have signed out cleanly.', 'info');
     if (route.page === 'admin') {
       navigate({ page: 'home' });

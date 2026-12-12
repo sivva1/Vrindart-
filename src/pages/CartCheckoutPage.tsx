@@ -1,11 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Lock, Mail, Minus, Plus, Printer, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Lock, Mail, Minus, Plus, Printer, ShieldCheck, Trash2, Truck, X } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR } from '../lib/format';
-import { lookupIndianPincode } from '../lib/pincode';
-import type { OrderRecord } from '../types';
+import {
+  lookupIndianPincode,
+  lookupIndianPincodeLive,
+  type PincodeLookupResult,
+} from '../lib/pincode';
+import { CloudflareTurnstile } from '../components/CloudflareTurnstile';
+import {
+  IndiaPostLogo,
+  IndiaPostPickupNotice,
+  UnboxingVideoNotice,
+} from '../components/DeliveryBadges';
+import {
+  getShippingMethodLabel,
+  SHIPPING_OPTIONS,
+  SHIPPING_RATES_INR,
+  type OrderRecord,
+  type ShippingMethod,
+} from '../types';
 
 interface RazorpayWindow extends Window {
   Razorpay?: new (options: Record<string, unknown>) => {
@@ -18,6 +34,8 @@ interface SandboxModalState {
   previewPaymentId: string;
   previewSignature: string;
   amountINR: number;
+  shippingMethod: ShippingMethod;
+  shippingINR: number;
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -78,10 +96,36 @@ export function CartCheckoutPage() {
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [pincode, setPincode] = useState('');
+  const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('india_post');
 
   const [processing, setProcessing] = useState(false);
   const [sandboxModal, setSandboxModal] = useState<SandboxModalState | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string>(
+    (import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim()
+  );
+  const [turnstileEnabled, setTurnstileEnabled] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/config`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { turnstileEnabled?: boolean; turnstileSiteKey?: string | null } | null) => {
+        if (!active || !cfg) return;
+        setTurnstileEnabled(Boolean(cfg.turnstileEnabled));
+        if (cfg.turnstileSiteKey) {
+          setTurnstileSiteKey(cfg.turnstileSiteKey);
+        }
+      })
+      .catch(() => {
+        // Non-blocking config fetch
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (userProfile) {
@@ -98,8 +142,36 @@ export function CartCheckoutPage() {
     }
   }, [user, userProfile]);
 
-  const totalAmount = cartSubtotal;
+  const shippingCost = SHIPPING_RATES_INR[shippingMethod];
+  const totalAmount = cartSubtotal + shippingCost;
   const pinPreview = useMemo(() => lookupIndianPincode(pincode), [pincode]);
+  const [livePinResult, setLivePinResult] = useState<PincodeLookupResult | null>(null);
+
+  useEffect(() => {
+    if (pincode.length !== 6) {
+      setLivePinResult(null);
+      return;
+    }
+    let active = true;
+    lookupIndianPincodeLive(pincode).then((res) => {
+      if (!active) return;
+      setLivePinResult(res);
+      if (res.valid) {
+        if (res.cityHint) {
+          setCity((prev) => (prev.trim() ? prev : res.cityHint || ''));
+        }
+        if (res.state && res.state !== 'India') {
+          setStateName((prev) => (prev.trim() ? prev : res.state));
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [pincode]);
+
+  const activePinInfo =
+    livePinResult && livePinResult.pincode === pincode ? livePinResult : pinPreview;
 
   const handlePincodeChange = (rawVal: string) => {
     const cleaned = rawVal.replace(/\D/g, '').slice(0, 6);
@@ -122,11 +194,17 @@ export function CartCheckoutPage() {
     razorpayPaymentId: string;
     razorpaySignature: string;
     paymentMethod: 'razorpay' | 'razorpay_test';
+    shippingMethod: ShippingMethod;
     verifiedAmountINR?: number;
+    verifiedSubtotalINR?: number;
+    verifiedShippingINR?: number;
     verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
   }) => {
     if (!user) return;
-    const orderDocId = `vrd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const cleanGatewayOrderId = verification.razorpayOrderId.trim();
+    const orderDocId = /^[a-zA-Z0-9_-]{4,120}$/.test(cleanGatewayOrderId)
+      ? cleanGatewayOrderId
+      : `vrd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const authoritativeItems =
       verification.verifiedItems && verification.verifiedItems.length > 0
         ? verification.verifiedItems
@@ -136,12 +214,23 @@ export function CartCheckoutPage() {
             qty: item.qty,
             price: item.price,
           }));
+    const authoritativeShipping =
+      typeof verification.verifiedShippingINR === 'number' &&
+      (verification.verifiedShippingINR === 80 || verification.verifiedShippingINR === 120)
+        ? verification.verifiedShippingINR
+        : SHIPPING_RATES_INR[verification.shippingMethod];
+    const authoritativeSubtotal =
+      typeof verification.verifiedSubtotalINR === 'number' &&
+      Number.isFinite(verification.verifiedSubtotalINR) &&
+      verification.verifiedSubtotalINR >= 1
+        ? verification.verifiedSubtotalINR
+        : authoritativeItems.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
     const authoritativeTotal =
       typeof verification.verifiedAmountINR === 'number' &&
       Number.isFinite(verification.verifiedAmountINR) &&
       verification.verifiedAmountINR >= 1
         ? verification.verifiedAmountINR
-        : totalAmount;
+        : authoritativeSubtotal + authoritativeShipping;
 
     const orderPayload = {
       userId: user.uid,
@@ -153,6 +242,9 @@ export function CartCheckoutPage() {
       state: stateName.trim().slice(0, 80),
       pincode: pincode.trim().slice(0, 20),
       items: authoritativeItems,
+      subtotalAmount: authoritativeSubtotal,
+      shippingMethod: verification.shippingMethod,
+      shippingCost: authoritativeShipping,
       totalAmount: authoritativeTotal,
       currency: 'INR' as const,
       paymentMethod: verification.paymentMethod,
@@ -183,6 +275,7 @@ export function CartCheckoutPage() {
     razorpay_payment_id: string;
     razorpay_signature: string;
     mode: 'razorpay' | 'razorpay_test';
+    shippingMethod: ShippingMethod;
   }) => {
     if (!user) return;
     const idToken = await user.getIdToken();
@@ -208,6 +301,9 @@ export function CartCheckoutPage() {
       razorpayPaymentId?: string;
       razorpaySignature?: string;
       verifiedAmountINR?: number;
+      verifiedSubtotalINR?: number;
+      verifiedShippingINR?: number;
+      verifiedShippingMethod?: ShippingMethod;
       verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
     }>(resp);
 
@@ -220,7 +316,10 @@ export function CartCheckoutPage() {
       razorpayPaymentId: data.razorpayPaymentId || payload.razorpay_payment_id,
       razorpaySignature: data.razorpaySignature || payload.razorpay_signature,
       paymentMethod: payload.mode,
+      shippingMethod: data.verifiedShippingMethod || payload.shippingMethod,
       verifiedAmountINR: data.verifiedAmountINR,
+      verifiedSubtotalINR: data.verifiedSubtotalINR,
+      verifiedShippingINR: data.verifiedShippingINR,
       verifiedItems: data.verifiedItems,
     });
   };
@@ -258,6 +357,12 @@ export function CartCheckoutPage() {
       }
     }
 
+    if (turnstileEnabled && !turnstileToken) {
+      showToast('Please complete the Cloudflare security check before paying.', 'info');
+      return;
+    }
+
+    const activeShippingMethod = shippingMethod;
     setProcessing(true);
     try {
       const idToken = await user.getIdToken();
@@ -274,6 +379,8 @@ export function CartCheckoutPage() {
             qty: c.qty,
             price: c.price,
           })),
+          shippingMethod: activeShippingMethod,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
 
@@ -282,6 +389,8 @@ export function CartCheckoutPage() {
         orderId?: string;
         amount?: number;
         amountINR?: number;
+        shippingINR?: number;
+        shippingMethod?: ShippingMethod;
         keyId?: string | null;
         previewPaymentId?: string;
         previewSignature?: string;
@@ -291,6 +400,8 @@ export function CartCheckoutPage() {
       if (!resp.ok || !orderResp.orderId) {
         throw new Error(orderResp.error || 'Unable to initiate payment order.');
       }
+
+      const confirmedShippingMethod = orderResp.shippingMethod || activeShippingMethod;
 
       if (orderResp.mode === 'razorpay') {
         if (!orderResp.keyId) {
@@ -323,6 +434,7 @@ export function CartCheckoutPage() {
               await verifyPaymentWithBackend({
                 ...response,
                 mode: 'razorpay',
+                shippingMethod: confirmedShippingMethod,
               });
             } catch (err) {
               showToast(err instanceof Error ? err.message : 'Verification failed.', 'error');
@@ -347,10 +459,15 @@ export function CartCheckoutPage() {
         previewPaymentId: orderResp.previewPaymentId || '',
         previewSignature: orderResp.previewSignature || '',
         amountINR: orderResp.amountINR || totalAmount,
+        shippingMethod: confirmedShippingMethod,
+        shippingINR: orderResp.shippingINR ?? SHIPPING_RATES_INR[confirmedShippingMethod],
       });
       setProcessing(false);
     } catch (err) {
       setProcessing(false);
+      if (turnstileEnabled) {
+        setTurnstileResetNonce((n) => n + 1);
+      }
       showToast(err instanceof Error ? err.message : 'Checkout error.', 'error');
     }
   };
@@ -411,7 +528,22 @@ export function CartCheckoutPage() {
                 </span>
               </div>
             ))}
+            <div className="flex justify-between items-center gap-4 text-xs text-[#5C574F] pt-2 border-t border-black/6">
+              <span className="inline-flex items-center gap-2">
+                {confirmedOrder.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
+                <span>{getShippingMethodLabel(confirmedOrder.shippingMethod)}</span>
+              </span>
+              <span className="tabular-nums font-medium text-[#1C1A17]">
+                {formatINR(confirmedOrder.shippingCost ?? 0)}
+              </span>
+            </div>
           </div>
+
+          {confirmedOrder.shippingMethod === 'india_post' && (
+            <IndiaPostPickupNotice compact />
+          )}
+
+          <UnboxingVideoNotice variant="compact" />
 
           <div className="flex flex-wrap gap-3 pt-2 print:hidden">
             <button
@@ -564,10 +696,22 @@ export function CartCheckoutPage() {
                   placeholder="251001"
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-black/14 text-sm focus:outline-none focus:border-[#0D261F] tabular-nums"
                 />
-                {pinPreview.valid && (
-                  <p className="mt-1 text-[11px] text-[#0D261F]">
-                    {pinPreview.zoneLabel} · Est. arrival {pinPreview.etaLabel}
-                  </p>
+                {pincode.length === 6 && (
+                  activePinInfo.valid ? (
+                    <p className="mt-1 text-[11px] text-[#0D261F]">
+                      {activePinInfo.zoneLabel}
+                      {activePinInfo.postOffices && activePinInfo.postOffices.length > 0
+                        ? ` · ${activePinInfo.postOffices[0].name} PO`
+                        : ''}
+                      {' · Est. '}
+                      {activePinInfo.estimates?.[shippingMethod]?.dateWindow ||
+                        activePinInfo.etaLabel}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-[#8C2F2F]">
+                      {activePinInfo.error || 'Enter a valid 6-digit Indian PIN code.'}
+                    </p>
+                  )
                 )}
               </div>
             </div>
@@ -611,14 +755,87 @@ export function CartCheckoutPage() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="pt-4 border-t border-black/8 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#C5A059]" />
+                  <h3 className="font-serif text-base font-medium text-[#1C1A17]">
+                    Select Delivery Option
+                  </h3>
+                </div>
+                <span className="text-[11px] text-[#6B655C]">Pan-India Dispatch</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {SHIPPING_OPTIONS.map((opt) => {
+                  const selected = shippingMethod === opt.id;
+                  const optEta = activePinInfo.valid
+                    ? activePinInfo.estimates?.[opt.id]
+                    : undefined;
+                  return (
+                    <label
+                      key={opt.id}
+                      className={`flex items-start justify-between gap-3 p-3.5 border cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#F2ECE1]/70 border-[#0D261F]'
+                          : 'bg-[#FAF7F2] border-black/12 hover:border-black/30'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="shippingMethod"
+                          value={opt.id}
+                          checked={selected}
+                          onChange={() => setShippingMethod(opt.id)}
+                          className="mt-1 accent-[#0D261F]"
+                        />
+                        <div className="space-y-1">
+                          {opt.id === 'india_post' && <IndiaPostLogo compact />}
+                          <span className="block text-sm font-medium text-[#1C1A17]">
+                            {opt.label}
+                          </span>
+                          <span className="block text-[11px] text-[#5C574F] leading-snug">
+                            {opt.subtitle}
+                          </span>
+                          {optEta && (
+                            <span className="block text-[11px] font-medium text-[#0D261F]">
+                              Est. {optEta.dateWindow} ({optEta.etaLabel})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-sm font-semibold text-[#0D261F] tabular-nums shrink-0">
+                        {formatINR(opt.priceINR)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {shippingMethod === 'india_post' && <IndiaPostPickupNotice compact />}
+            </div>
+
+            <UnboxingVideoNotice variant="compact" />
+
+            <div className="pt-4 border-t border-black/8 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-4">
+              {turnstileEnabled && turnstileSiteKey && (
+                <div className="w-full basis-full">
+                  <CloudflareTurnstile
+                    siteKey={turnstileSiteKey}
+                    resetNonce={turnstileResetNonce}
+                    onTokenChange={setTurnstileToken}
+                  />
+                </div>
+              )}
+
               <div className="flex items-center gap-2 text-xs text-[#5C574F]">
                 <Lock className="w-3.5 h-3.5 text-[#C5A059]" />
                 <span>Razorpay 256-bit encrypted signature verification</span>
               </div>
               <button
                 type="submit"
-                disabled={processing || !user}
+                disabled={processing || !user || (turnstileEnabled && !turnstileToken)}
                 className="px-7 py-3.5 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] disabled:bg-black/30 transition-colors whitespace-nowrap shrink-0 tabular-nums"
               >
                 {processing ? 'Preparing Payment...' : `Pay ${formatINR(totalAmount)}`}
@@ -698,9 +915,9 @@ export function CartCheckoutPage() {
                 <span className="tabular-nums">{formatINR(cartSubtotal)}</span>
               </div>
               <div className="flex justify-between text-[#5C574F]">
-                <span>Delivery Charges</span>
-                <span className="tabular-nums text-[#0D261F] font-medium">
-                  Free (₹0)
+                <span>{getShippingMethodLabel(shippingMethod)}</span>
+                <span className="tabular-nums text-[#1C1A17] font-medium">
+                  {formatINR(shippingCost)}
                 </span>
               </div>
               <div className="pt-3 border-t border-black/8 flex justify-between text-base font-semibold text-[#1C1A17]">
@@ -708,6 +925,8 @@ export function CartCheckoutPage() {
                 <span className="tabular-nums">{formatINR(totalAmount)}</span>
               </div>
             </div>
+
+            <UnboxingVideoNotice variant="compact" />
           </aside>
         </div>
       )}
@@ -746,6 +965,12 @@ export function CartCheckoutPage() {
                 </span>
               </div>
               <div className="flex justify-between">
+                <span className="text-[#6B655C]">Delivery Option</span>
+                <span className="font-medium text-[#1C1A17] tabular-nums">
+                  {getShippingMethodLabel(sandboxModal.shippingMethod)} ({formatINR(sandboxModal.shippingINR)})
+                </span>
+              </div>
+              <div className="flex justify-between">
                 <span className="text-[#6B655C]">Amount Payable</span>
                 <span className="font-semibold text-[#1C1A17] tabular-nums">
                   {formatINR(sandboxModal.amountINR)}
@@ -771,6 +996,7 @@ export function CartCheckoutPage() {
                       razorpay_payment_id: modal.previewPaymentId,
                       razorpay_signature: modal.previewSignature,
                       mode: 'razorpay_test',
+                      shippingMethod: modal.shippingMethod,
                     });
                   } catch (err) {
                     showToast(

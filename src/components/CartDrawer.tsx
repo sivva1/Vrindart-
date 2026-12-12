@@ -45,8 +45,14 @@ export function CartDrawer() {
         </div>
 
         {cart.length > 0 && (
-          <div className="px-6 py-3 bg-[#F2ECE1] border-b border-black/6 text-xs text-[#47423B]">
-            <span>Complimentary insured shipping across India on all orders.</span>
+          <div className="px-6 py-3 bg-[#F2ECE1] border-b border-black/6 text-[11px] text-[#47423B] space-y-1">
+            <p>
+              <strong>Delivery:</strong> India Post ₹80 (collect at nearest Post Office if
+              undelivered) · Courier ₹120.
+            </p>
+            <p className="text-[#0D261F] font-medium">
+              Note: Product damage refunds are valid only with an uncut unboxing video.
+            </p>
           </div>
         )}
 
