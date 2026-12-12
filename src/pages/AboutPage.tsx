@@ -181,6 +181,35 @@ export function AboutPage() {
                   Hammered Antique Brass Urlis, and 24k Gold-Leaf Pichwai Artworks.
                 </dd>
               </div>
+              <div>
+                <dt className="text-xs uppercase tracking-wider text-[#6B655C]">Official Channels</dt>
+                <dd className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+                  <a
+                    href="https://youtube.com/@vrindart"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36] transition-colors"
+                  >
+                    YouTube (@vrindart)
+                  </a>
+                  <a
+                    href="https://www.instagram.com/vrindart.in"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36] transition-colors"
+                  >
+                    Instagram (@vrindart.in)
+                  </a>
+                  <a
+                    href="https://pin.it/1rZ4SrGxt"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36] transition-colors"
+                  >
+                    Pinterest
+                  </a>
+                </dd>
+              </div>
             </dl>
           </div>
 

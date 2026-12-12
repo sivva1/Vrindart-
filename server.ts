@@ -1322,6 +1322,11 @@ async function createServer(): Promise<void> {
           `- [${item.title} — ₹${item.price.toLocaleString('en-IN')} (${item.stock > 0 ? 'In Stock' : 'Out of Stock'})](${baseUrl}/product?id=${encodeURIComponent(item.id)}): ${item.subtitle || item.category}${item.dimensions ? ` · ${item.dimensions}` : ''}`
       ),
       '',
+      '## Official Social Channels',
+      '- YouTube: https://youtube.com/@vrindart',
+      '- Instagram: https://www.instagram.com/vrindart.in',
+      '- Pinterest: https://pin.it/1rZ4SrGxt',
+      '',
       '## Key URLs',
       `- Home: ${baseUrl}/`,
       `- Full Collection: ${baseUrl}/shop`,
@@ -1365,6 +1370,11 @@ async function createServer(): Promise<void> {
         addressCountry: 'IN',
       },
       areaServed: { '@type': 'Country', name: 'India' },
+      sameAs: [
+        'https://youtube.com/@vrindart',
+        'https://www.instagram.com/vrindart.in',
+        'https://pin.it/1rZ4SrGxt',
+      ],
     };
 
     const websiteSchema = {
@@ -1428,6 +1438,7 @@ async function createServer(): Promise<void> {
     const footerHtml = `
       <footer>
         <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:vrindart7@gmail.com">vrindart7@gmail.com</a></p>
+        <p>Official Channels: <a href="https://youtube.com/@vrindart" rel="noopener noreferrer">YouTube</a> · <a href="https://www.instagram.com/vrindart.in" rel="noopener noreferrer">Instagram</a> · <a href="https://pin.it/1rZ4SrGxt" rel="noopener noreferrer">Pinterest</a></p>
         <p>Pan-India Shipping: India Post ₹80 (collect from nearest Post Office if undelivered) · Other Courier ₹120 · Damage refund valid only with uncut 360° unboxing video.</p>
       </footer>
     `;

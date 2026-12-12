@@ -122,6 +122,34 @@ export function Footer() {
                   vrindart7@gmail.com
                 </a>
               </p>
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#D5CFC4]">
+                <a
+                  href="https://youtube.com/@vrindart"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  YouTube
+                </a>
+                <span aria-hidden="true" className="text-[#C5A059]/50">·</span>
+                <a
+                  href="https://www.instagram.com/vrindart.in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  Instagram
+                </a>
+                <span aria-hidden="true" className="text-[#C5A059]/50">·</span>
+                <a
+                  href="https://pin.it/1rZ4SrGxt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  Pinterest
+                </a>
+              </p>
               <div className="mt-2 p-3 bg-[#15352C] border border-[#C5A059]/35 text-xs text-[#FAF7F2] space-y-1 leading-relaxed">
                 <p className="font-semibold text-[#FDE68A]">
                   Damage Refund Policy (Mandatory):

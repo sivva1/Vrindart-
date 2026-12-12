@@ -82,13 +82,22 @@ function toAbsoluteUrl(origin: string, maybeRelative: string): string {
   return `${origin}${normalized}`;
 }
 
+const OFFICIAL_SOCIAL_PROFILES = [
+  'https://youtube.com/@vrindart',
+  'https://www.instagram.com/vrindart.in',
+  'https://pin.it/1rZ4SrGxt',
+];
+
 function getConfiguredSocialProfiles(): string[] {
   const raw = import.meta.env.VITE_SOCIAL_PROFILES;
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  return raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => /^https?:\/\//i.test(entry));
+  const extra =
+    typeof raw === 'string' && raw.trim()
+      ? raw
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter((entry) => /^https?:\/\//i.test(entry))
+      : [];
+  return Array.from(new Set([...OFFICIAL_SOCIAL_PROFILES, ...extra]));
 }
 
 function inferMaterial(product: Product): string {
