@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { VRINDART_FAQ_ITEMS } from '../components/SeoHead';
 import { IndiaPostLogo, UnboxingVideoNotice } from '../components/DeliveryBadges';
+import { OfflineHomesShowcase } from '../components/OfflineHomesShowcase';
 
 export function HomePage() {
   const { navigate, products } = useStore();
@@ -73,8 +74,12 @@ export function HomePage() {
           {/* Provenance Strip */}
           <div className="mt-12 pt-8 border-t border-black/8 grid grid-cols-2 lg:grid-cols-4 gap-6">
             <div>
-              <p className="font-serif text-base font-medium text-[#1C1A17]">Fine White Cement</p>
-              <p className="text-xs text-[#6B655C] mt-1">High-density cast for crisp 8.5 cm detail</p>
+              <p className="font-serif text-base font-medium text-[#1C1A17]">
+                150+ Homes Adorned Offline
+              </p>
+              <p className="text-xs text-[#6B655C] mt-1 tabular-nums">
+                Pure white cement idols chosen face-to-face in local markets
+              </p>
             </div>
             <div>
               <p className="font-serif text-base font-medium text-[#1C1A17]">Hand-Painted Finish</p>
@@ -190,6 +195,8 @@ export function HomePage() {
               </div>
             </div>
           </div>
+
+          <OfflineHomesShowcase />
         </div>
       </section>
       {/* Section 4: Studio Provenance & Patron Questions */}

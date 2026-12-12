@@ -50,6 +50,37 @@
   animation: vrindartShimmer 1.6s infinite linear;
 }
 
+@keyframes vrindartFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vrindartLineSweep {
+  0% {
+    opacity: 0.25;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.animate-vrindart-fade {
+  animation: vrindartFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-vrindart-line {
+  transform-origin: left center;
+  animation: vrindartLineSweep 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -74,7 +105,9 @@
   html {
     scroll-behavior: auto;
   }
-  .skeleton-shimmer {
+  .skeleton-shimmer,
+  .animate-vrindart-fade,
+  .animate-vrindart-line {
     animation: none;
   }
   *, *::before, *::after {
