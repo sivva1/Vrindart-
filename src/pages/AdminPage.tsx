@@ -373,7 +373,7 @@ export function AdminPage() {
               </p>
             </div>
             <div className="bg-white border border-black/8 p-5">
-              <p className="text-xs text-[#6B655C]">Verified Revenue</p>
+              <p className="text-xs text-[#6B655C]">Verified Store Revenue</p>
               <p className="font-serif text-2xl font-semibold text-[#0D261F] mt-1 tabular-nums">
                 {formatINR(totalRevenue)}
               </p>

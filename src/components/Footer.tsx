@@ -11,8 +11,10 @@ export function Footer() {
             <div className="flex items-center gap-3">
               <img
                 src="/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png"
-                alt="Vrindart monogram"
+                alt="Vrindart Studio monogram"
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 className="w-9 h-9 object-cover bg-[#FAF7F2] border border-[#C5A059]/40"
               />
               <span className="font-serif text-2xl font-semibold tracking-tight text-[#FAF7F2]">
@@ -20,8 +22,9 @@ export function Footer() {
               </span>
             </div>
             <p className="text-sm text-[#D5CFC4] leading-relaxed max-w-sm">
-              Handcrafted white cement idols, sculpted decor, brass, and sacred Pichwai artworks
-              created by Vrindart Studio with safe compact packaging across India.
+              Handcrafted pure white cement idols, sculpted elephant decor, brass urlis, and sacred
+              Pichwai artworks created in Muzaffarnagar, Uttar Pradesh with safe compact packaging
+              across India.
             </p>
           </div>
 
@@ -56,6 +59,30 @@ export function Footer() {
               </li>
               <li>
                 <a
+                  href="/shop?category=Sacred%20Brass"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'Sacred Brass' });
+                  }}
+                  className="hover:text-white transition-colors"
+                >
+                  Sacred Brass
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/shop?category=Spiritual%20Art"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'shop', category: 'Spiritual Art' });
+                  }}
+                  className="hover:text-white transition-colors"
+                >
+                  Spiritual Art
+                </a>
+              </li>
+              <li>
+                <a
                   href="/product?id=raw-white-cement-lakshmi-idol"
                   onClick={(e) => {
                     e.preventDefault();
@@ -83,10 +110,10 @@ export function Footer() {
 
           <div className="md:col-span-4 space-y-3">
             <h3 className="text-xs font-medium tracking-[0.16em] uppercase text-[#C5A059]">
-              Atelier & Patron Care
+              Atelier &amp; Patron Care
             </h3>
             <div className="space-y-2 text-sm text-[#D5CFC4]">
-              <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh</p>
+              <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (251001)</p>
               <p>
                 <a
                   href="mailto:vrindart7@gmail.com"
@@ -108,7 +135,27 @@ export function Footer() {
                   Office.
                 </p>
               </div>
-              <div className="pt-2 flex items-center gap-5">
+              <div className="pt-2 flex flex-wrap items-center gap-5">
+                <a
+                  href="/about"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'about' });
+                  }}
+                  className="underline underline-offset-4 decoration-[#C5A059] text-[#FDE68A] hover:text-white transition-colors"
+                >
+                  About Vrindart
+                </a>
+                <a
+                  href="/faq"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ page: 'faq' });
+                  }}
+                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                >
+                  Studio FAQ
+                </a>
                 <a
                   href="/auth"
                   onClick={(e) => {
@@ -135,9 +182,9 @@ export function Footer() {
         </div>
 
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#A9A398]">
-          <p>© {new Date().getFullYear()} Vrindart · vrindart.in. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Vrindart Studio · Muzaffarnagar, Uttar Pradesh</p>
           <p>
-            India Post (₹80) & Other Courier (₹120) · Unboxing video required for damage refunds
+            India Post (₹80) &amp; Other Courier (₹120) · Unboxing video required for damage refunds
           </p>
         </div>
       </div>

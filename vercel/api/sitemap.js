@@ -55,6 +55,8 @@ export default async function handler(req, res) {
   const urls = [
     { loc: `${baseUrl}/`, changefreq: 'weekly', priority: '1.0' },
     { loc: `${baseUrl}/shop`, changefreq: 'daily', priority: '0.9' },
+    { loc: `${baseUrl}/about`, changefreq: 'monthly', priority: '0.85' },
+    { loc: `${baseUrl}/faq`, changefreq: 'monthly', priority: '0.85' },
     ...CATEGORIES.map((cat) => ({
       loc: `${baseUrl}/shop?category=${encodeURIComponent(cat)}`,
       changefreq: 'weekly',

@@ -87,6 +87,8 @@ export function CartDrawer() {
                     src={item.imageUrl}
                     alt={item.title}
                     referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
                     onClick={() => {
                       setDrawerOpen(false);
                       navigate({ page: 'product', id: item.productId });

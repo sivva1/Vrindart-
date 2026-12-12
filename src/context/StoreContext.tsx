@@ -51,7 +51,8 @@ const CART_STORAGE_KEY = 'vrindart_bag_v1';
 const SAVED_STORAGE_KEY = 'vrindart_saved_v1';
 
 function parseLocationRoute(): AppRoute {
-  const path = window.location.pathname.toLowerCase();
+  const rawPath = window.location.pathname.toLowerCase();
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
   const params = new URLSearchParams(window.location.search);
 
   if (path === '/shop' || path === '/shop.html') {
@@ -63,6 +64,12 @@ function parseLocationRoute(): AppRoute {
   }
   if (path === '/product' || path === '/product.html') {
     return { page: 'product', id: params.get('id') || '' };
+  }
+  if (path === '/about' || path === '/about.html') {
+    return { page: 'about' };
+  }
+  if (path === '/faq' || path === '/faq.html') {
+    return { page: 'faq' };
   }
   if (path === '/cart' || path === '/cart.html') {
     return { page: 'cart' };
@@ -89,6 +96,10 @@ function buildRouteUrl(route: AppRoute): string {
     }
     case 'product':
       return `/product?id=${encodeURIComponent(route.id)}`;
+    case 'about':
+      return '/about';
+    case 'faq':
+      return '/faq';
     case 'cart':
       return '/cart';
     case 'auth':
@@ -396,6 +407,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
     return () => unsubscribe();
   }, [authReady, user]);
+
+
 
   const reviewStatsByProduct = useMemo(() => {
     const totals: Record<string, { sum: number; count: number }> = {};

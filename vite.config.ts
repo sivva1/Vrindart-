@@ -27,7 +27,7 @@ export default defineConfig(() => {
           }
           const indexHtml = path.resolve(distDir, 'index.html');
           if (fs.existsSync(indexHtml)) {
-            for (const pageFile of ['404.html', 'shop.html', 'product.html', 'cart.html', 'auth.html', 'admin.html']) {
+            for (const pageFile of ['404.html', 'shop.html', 'product.html', 'about.html', 'faq.html', 'cart.html', 'auth.html', 'admin.html']) {
               fs.copyFileSync(indexHtml, path.resolve(distDir, pageFile));
             }
           }

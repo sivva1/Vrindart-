@@ -8,6 +8,8 @@ import { SeoHead } from './components/SeoHead';
 import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
+import { AboutPage } from './pages/AboutPage';
+import { FaqPage } from './pages/FaqPage';
 import { CartCheckoutPage } from './pages/CartCheckoutPage';
 import { AuthAccountPage } from './pages/AuthAccountPage';
 import { AdminPage } from './pages/AdminPage';
@@ -23,6 +25,10 @@ function StorefrontShell() {
         return <ShopPage initialCategory={route.category} initialQuery={route.q} />;
       case 'product':
         return <ProductDetailPage productId={route.id} />;
+      case 'about':
+        return <AboutPage />;
+      case 'faq':
+        return <FaqPage />;
       case 'cart':
         return <CartCheckoutPage />;
       case 'auth':

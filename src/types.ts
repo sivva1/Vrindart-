@@ -165,6 +165,8 @@ export type AppRoute =
   | { page: 'home' }
   | { page: 'shop'; category?: string; q?: string }
   | { page: 'product'; id: string }
+  | { page: 'about' }
+  | { page: 'faq' }
   | { page: 'cart' }
   | { page: 'auth' }
   | { page: 'admin' };

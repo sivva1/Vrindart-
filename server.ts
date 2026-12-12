@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { SEED_PRODUCTS } from './src/data/seedCatalog.ts';
 
 dotenv.config();
 
@@ -85,16 +86,9 @@ function trackSandboxOrder(
   });
 }
 
-const SEED_CATALOG_FALLBACK: Record<string, { price: number; stock: number }> = {
-  'white-cement-ganesh-lakshmi-set': { price: 1299, stock: 24 },
-  'white-cement-baby-ganesha-idol': { price: 699, stock: 30 },
-  'raw-white-cement-lakshmi-idol': { price: 549, stock: 18 },
-  'white-cement-mother-calf-elephants': { price: 1499, stock: 12 },
-  'white-cement-royal-elephant-zari': { price: 899, stock: 15 },
-  'festive-altar-ganesh-lakshmi-trio': { price: 1399, stock: 10 },
-  'padma-hammered-brass-urli': { price: 16500, stock: 9 },
-  'kamal-sarovar-pichwai-edition': { price: 42000, stock: 4 },
-};
+const SEED_CATALOG_FALLBACK: Record<string, { price: number; stock: number }> = Object.fromEntries(
+  SEED_PRODUCTS.map((p) => [p.id, { price: p.price, stock: p.stock }])
+);
 
 interface CachedCerts {
   certs: Record<string, string>;
@@ -132,6 +126,7 @@ interface VerifiedFirebaseToken {
   uid: string;
   email: string;
   emailVerified: boolean;
+  token: string;
 }
 
 async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseToken> {
@@ -191,6 +186,7 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseT
     uid: payload.sub,
     email: payload.email || '',
     emailVerified: Boolean(payload.email_verified),
+    token: idToken,
   };
 }
 
@@ -212,7 +208,7 @@ async function requireFirebaseAuth(
   try {
     const user = await verifyFirebaseIdToken(token);
     if (!user.emailVerified) {
-      res.status(403).json({ error: 'Verified email required before placing an order.' });
+      res.status(403).json({ error: 'Verified email required before continuing.' });
       return;
     }
     req.authUser = user;
@@ -531,17 +527,112 @@ async function computeVerifiedTotalINR(
   return { items: sanitized, subtotal, shipping, shippingMethod, total };
 }
 
+const SERVER_FAQ_ITEMS = [
+  {
+    question: 'What material are Vrindart idols and decor figurines made from?',
+    answer:
+      'Vrindart idols and decor sculptures are cast in small batches using high-density pure white cement inside precision silicone molds at our Muzaffarnagar, Uttar Pradesh workshop, then cured naturally and either left matte stone-white or hand-painted with mineral acrylics and gold accents.',
+  },
+  {
+    question: 'How tall are Vrindart White Cement Ganesh & Lakshmi idols?',
+    answer:
+      'Our flagship White Cement Ganesh & Lakshmi sets, Baby Ganesha, and Festive Altar editions measure 8.5 cm tall for home mandirs, office desks, dashboards, and gifting.',
+  },
+  {
+    question: 'How does Vrindart pack fragile white cement murtis for shipping across India?',
+    answer:
+      'Standard 8.5 cm idol pairs ship inside a dedicated 10 × 8 × 6 cm cushioned twin-divider box with bubble compartments protecting each crown and lotus base.',
+  },
+  {
+    question: 'What are the pan-India delivery charges and India Post pickup rules?',
+    answer:
+      'Pan-India shipping from Muzaffarnagar (251001) is ₹80 via India Post Registered Parcel (if doorstep delivery is unavailable, collect from your nearest Post Office) or ₹120 via Other Courier.',
+  },
+  {
+    question: 'What is Vrindart’s transit damage refund policy?',
+    answer:
+      'Refund or replacement for transit damage is valid only with a continuous, uncut 360-degree unboxing video starting from the sealed parcel emailed within 48 hours to vrindart7@gmail.com.',
+  },
+  {
+    question: 'Are raw unpainted white cement idols available for DIY painting?',
+    answer:
+      'Yes. Our Matte Raw White Cement Lakshmi Idol (8.5 cm, 195 g) is cast in pure unpigmented stone-white cement without surface paint for minimalist spaces and DIY painting.',
+  },
+];
+
+function escapeHtml(input: string): string {
+  return String(input)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+interface CatalogSummaryItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  category: string;
+  price: number;
+  stock: number;
+  dimensions: string;
+  care: string;
+  imageUrl: string;
+  artisanOrigin: string;
+}
+
 async function createServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(enforceConnectionSecurity);
-  app.use(express.json({ limit: '64kb' }));
-
-  app.use('/api', rateLimitApi, applyStrictCors);
 
   const cleanEnv = (val?: string) =>
     (val || '').replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim();
+
+  // Canonical 301 Redirects for legacy .html aliases, deprecated routes, and trailing slashes
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const qIdx = req.originalUrl.indexOf('?');
+    const querySuffix = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+    const pathname = req.path;
+
+    const legacyMap: Record<string, string> = {
+      '/index.html': '/',
+      '/shop.html': '/shop',
+      '/product.html': '/product',
+      '/about.html': '/about',
+      '/faq.html': '/faq',
+      '/foundation': '/',
+      '/foundation/': '/',
+      '/foundation.html': '/',
+    };
+
+    if (legacyMap[pathname]) {
+      res.redirect(301, `${legacyMap[pathname]}${querySuffix}`);
+      return;
+    }
+
+    if (
+      pathname.length > 1 &&
+      pathname.endsWith('/') &&
+      !pathname.startsWith('/api/') &&
+      !pathname.startsWith('/assets/')
+    ) {
+      res.redirect(301, `${pathname.slice(0, -1)}${querySuffix}`);
+      return;
+    }
+
+    next();
+  });
+
+  app.use(express.json({ limit: '64kb' }));
+  app.use('/api', rateLimitApi, applyStrictCors);
 
   app.get('/api/config', (_req: Request, res: Response) => {
     const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID) || null;
@@ -750,7 +841,11 @@ async function createServer(): Promise<void> {
         res.status(400).json({ error: 'Invalid request payload.' });
         return;
       }
-      const { items, shippingMethod: rawShippingMethod, turnstileToken } = body as {
+      const {
+        items,
+        shippingMethod: rawShippingMethod,
+        turnstileToken,
+      } = body as {
         items?: unknown;
         shippingMethod?: unknown;
         turnstileToken?: unknown;
@@ -839,7 +934,6 @@ async function createServer(): Promise<void> {
         return;
       }
 
-      // Preview Sandbox Checkout fallback when RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not yet configured
       const sandboxOrderId = `order_vrd_${crypto.randomBytes(6).toString('hex')}`;
       const sandboxPaymentId = `pay_vrd_${crypto.randomBytes(6).toString('hex')}`;
       const sandboxSignature = crypto
@@ -847,7 +941,14 @@ async function createServer(): Promise<void> {
         .update(`${sandboxOrderId}|${sandboxPaymentId}`)
         .digest('hex');
 
-      trackSandboxOrder(sandboxOrderId, req.authUser!.uid, amountPaise, subtotal, shipping, shippingMethod);
+      trackSandboxOrder(
+        sandboxOrderId,
+        req.authUser!.uid,
+        amountPaise,
+        subtotal,
+        shipping,
+        shippingMethod
+      );
 
       res.json({
         mode: 'razorpay_test',
@@ -1079,35 +1180,35 @@ async function createServer(): Promise<void> {
     return `${proto}://${host}`;
   };
 
-  interface PublicCatalogItem {
-    id: string;
-    title: string;
-    subtitle: string;
-    category: string;
-    price: number;
-    stock: number;
-    dimensions: string;
-  }
+  let catalogSummaryCache: { items: CatalogSummaryItem[]; expiresAt: number } | null = null;
 
-  const fetchPublicCatalogSummary = async (): Promise<PublicCatalogItem[]> => {
-    const fallbackList: PublicCatalogItem[] = Object.entries(SEED_CATALOG_FALLBACK).map(
-      ([id, meta]) => ({
-        id,
-        title: id.replace(/-/g, ' '),
-        subtitle: 'Handcrafted Vrindart studio edition',
-        category: 'White Cement Idols',
-        price: meta.price,
-        stock: meta.stock,
-        dimensions: 'Studio handcrafted dimensions',
-      })
-    );
+  const fetchPublicCatalogSummary = async (): Promise<CatalogSummaryItem[]> => {
+    const now = Date.now();
+    if (catalogSummaryCache && catalogSummaryCache.expiresAt > now) {
+      return catalogSummaryCache.items;
+    }
+
+    const fallbackList: CatalogSummaryItem[] = SEED_PRODUCTS.map((p) => ({
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      description: p.description,
+      category: p.category,
+      price: p.price,
+      stock: p.stock,
+      dimensions: p.dimensions,
+      care: p.care,
+      imageUrl: p.imageUrl,
+      artisanOrigin: p.artisanOrigin,
+    }));
+
     if (!firebaseConfig?.projectId) return fallbackList;
     try {
       const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
       const listUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         firebaseConfig.projectId
       )}/databases/${encodeURIComponent(dbId)}/documents/products?pageSize=200`;
-      const resp = await fetch(listUrl);
+      const resp = await fetch(listUrl, { signal: AbortSignal.timeout(4000) });
       if (!resp.ok) return fallbackList;
       const data = (await resp.json()) as {
         documents?: Array<{
@@ -1115,15 +1216,19 @@ async function createServer(): Promise<void> {
           fields?: {
             title?: { stringValue?: string };
             subtitle?: { stringValue?: string };
+            description?: { stringValue?: string };
             category?: { stringValue?: string };
             price?: { integerValue?: string; doubleValue?: number };
             stock?: { integerValue?: string; doubleValue?: number };
             dimensions?: { stringValue?: string };
+            care?: { stringValue?: string };
+            imageUrl?: { stringValue?: string };
+            artisanOrigin?: { stringValue?: string };
           };
         }>;
       };
       if (!Array.isArray(data.documents) || data.documents.length === 0) return fallbackList;
-      return data.documents
+      const items = data.documents
         .map((doc) => {
           const id = String(doc.name || '').split('/').pop() || '';
           const price = readFirestoreNumber(doc.fields?.price);
@@ -1132,13 +1237,23 @@ async function createServer(): Promise<void> {
             id,
             title: readFirestoreString(doc.fields?.title) || id,
             subtitle: readFirestoreString(doc.fields?.subtitle),
+            description: readFirestoreString(doc.fields?.description),
             category: readFirestoreString(doc.fields?.category) || 'White Cement Idols',
             price: Number.isFinite(price) ? Math.round(price) : 0,
             stock: Number.isFinite(stock) ? Math.round(stock) : 0,
             dimensions: readFirestoreString(doc.fields?.dimensions),
+            care: readFirestoreString(doc.fields?.care),
+            imageUrl:
+              readFirestoreString(doc.fields?.imageUrl) ||
+              '/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg',
+            artisanOrigin:
+              readFirestoreString(doc.fields?.artisanOrigin) ||
+              'Vrindart Studio · Muzaffarnagar, UP',
           };
         })
         .filter((item) => Boolean(item.id));
+      catalogSummaryCache = { items, expiresAt: now + 5 * 60 * 1000 };
+      return items;
     } catch {
       return fallbackList;
     }
@@ -1156,6 +1271,8 @@ async function createServer(): Promise<void> {
     const urls = [
       { loc: `${baseUrl}/`, changefreq: 'weekly', priority: '1.0' },
       { loc: `${baseUrl}/shop`, changefreq: 'daily', priority: '0.9' },
+      { loc: `${baseUrl}/about`, changefreq: 'monthly', priority: '0.85' },
+      { loc: `${baseUrl}/faq`, changefreq: 'monthly', priority: '0.85' },
       ...categories.map((cat) => ({
         loc: `${baseUrl}/shop?category=${encodeURIComponent(cat)}`,
         changefreq: 'weekly',
@@ -1185,15 +1302,6 @@ async function createServer(): Promise<void> {
   app.get('/llms.txt', async (req: Request, res: Response) => {
     const baseUrl = resolvePublicOrigin(req);
     const catalog = await fetchPublicCatalogSummary();
-    const hasLiveTitles = catalog.some((c) => c.title.includes(' '));
-    if (!hasLiveTitles) {
-      const staticLlmsPath = path.resolve(__dirname, 'public', 'llms.txt');
-      if (fs.existsSync(staticLlmsPath)) {
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.sendFile(staticLlmsPath);
-        return;
-      }
-    }
     const lines = [
       '# Vrindart — Handcrafted White Cement Idols & Sacred Home Decor',
       '',
@@ -1203,7 +1311,9 @@ async function createServer(): Promise<void> {
       `- Website: ${baseUrl}`,
       '- Workshop: Muzaffarnagar, Uttar Pradesh (PIN 251001), India',
       '- Contact: vrindart7@gmail.com',
-      '- Delivery: ₹80 India Post Delivery or ₹120 Other Courier Delivery across India; cushioned twin-divider box packing',
+      '- Offline Presence: Over 150+ households served directly in local markets before launching vrindart.in',
+      '- Delivery: ₹80 India Post Delivery (collect from nearest Post Office if undelivered) or ₹120 Other Courier Delivery across India; cushioned twin-divider box packing',
+      '- Refund Policy: Transit damage refund or replacement valid only with continuous 360° unboxing video',
       '- Checkout: Verified Razorpay payments (UPI, Cards, Netbanking) in INR',
       '',
       '## Live Catalog',
@@ -1215,6 +1325,8 @@ async function createServer(): Promise<void> {
       '## Key URLs',
       `- Home: ${baseUrl}/`,
       `- Full Collection: ${baseUrl}/shop`,
+      `- About Vrindart Studio: ${baseUrl}/about`,
+      `- Patron FAQ: ${baseUrl}/faq`,
       `- Extended Reference: ${baseUrl}/llms-full.txt`,
       `- XML Sitemap: ${baseUrl}/sitemap.xml`,
     ];
@@ -1223,18 +1335,451 @@ async function createServer(): Promise<void> {
     res.send(lines.join('\n'));
   });
 
+  const renderSeoHtmlShell = async (
+    req: Request,
+    templateHtml: string
+  ): Promise<{ html: string; statusCode: number }> => {
+    const baseUrl = resolvePublicOrigin(req);
+    const catalog = await fetchPublicCatalogSummary();
+    const pathname = req.path;
+
+    const toAbs = (rel: string) =>
+      /^https?:\/\//i.test(rel) ? rel : `${baseUrl}${rel.startsWith('/') ? rel : `/${rel}`}`;
+
+    const orgSchema = {
+      '@type': 'HomeGoodsStore',
+      '@id': `${baseUrl}/#organization`,
+      name: 'Vrindart',
+      url: baseUrl,
+      logo: `${baseUrl}/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png`,
+      image: `${baseUrl}/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg`,
+      email: 'vrindart7@gmail.com',
+      priceRange: '₹549 – ₹42,000',
+      description:
+        'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, elephant decor, sacred brass, and spiritual art crafted in Muzaffarnagar, Uttar Pradesh.',
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'Muzaffarnagar',
+        addressRegion: 'Uttar Pradesh',
+        postalCode: '251001',
+        addressCountry: 'IN',
+      },
+      areaServed: { '@type': 'Country', name: 'India' },
+    };
+
+    const websiteSchema = {
+      '@type': 'WebSite',
+      '@id': `${baseUrl}/#website`,
+      name: 'Vrindart',
+      url: baseUrl,
+      publisher: { '@id': `${baseUrl}/#organization` },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${baseUrl}/shop?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    };
+
+    let statusCode = 200;
+    let title = 'Vrindart — Handcrafted White Cement Idols & Spiritual Art';
+    let description =
+      'Shop hand-cast white cement Ganesh-Lakshmi idols, Baby Ganesha murtis, elephant decor, and brass from Vrindart Muzaffarnagar (India Post ₹80 / Courier ₹120).';
+    let canonical = `${baseUrl}/`;
+    let robots = 'index, follow, max-image-preview:large, max-snippet:-1';
+    let ogType = 'website';
+    let ogImage = `${baseUrl}/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg`;
+    let ogImageAlt = 'Vrindart handcrafted white cement Ganesh and Lakshmi idol pair';
+    let schemaPayload: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        orgSchema,
+        websiteSchema,
+        {
+          '@type': 'ItemList',
+          name: 'Vrindart Featured White Cement Idols & Decor',
+          itemListElement: catalog.slice(0, 8).map((item, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            url: `${baseUrl}/product?id=${encodeURIComponent(item.id)}`,
+            name: item.title,
+          })),
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: SERVER_FAQ_ITEMS.map((faq) => ({
+            '@type': 'Question',
+            name: faq.question,
+            acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+          })),
+        },
+      ],
+    };
+
+    const navHtml = `
+      <header>
+        <nav aria-label="Primary navigation">
+          <a href="/">Vrindart</a> ·
+          <a href="/shop">Collection</a> ·
+          <a href="/about">About</a> ·
+          <a href="/faq">FAQ</a>
+        </nav>
+      </header>
+    `;
+    const footerHtml = `
+      <footer>
+        <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:vrindart7@gmail.com">vrindart7@gmail.com</a></p>
+        <p>Pan-India Shipping: India Post ₹80 (collect from nearest Post Office if undelivered) · Other Courier ₹120 · Damage refund valid only with uncut 360° unboxing video.</p>
+      </footer>
+    `;
+
+    let bodyHtml = '';
+
+    if (pathname === '/' || pathname === '') {
+      bodyHtml = `
+        <main>
+          <h1>Sacred Form, Shaped in White Cement — Vrindart Studio</h1>
+          <p>Hand-cast pure white cement idols, raw matte sculptures, and gold-accented elephant decor crafted in Muzaffarnagar, Uttar Pradesh in small studio batches and trusted in 150+ offline homes.</p>
+          <section>
+            <h2>Featured Handcrafted Editions</h2>
+            <ul>
+              ${catalog
+                .map(
+                  (item) =>
+                    `<li><a href="/product?id=${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a> — ₹${item.price.toLocaleString('en-IN')} (${escapeHtml(item.category)})</li>`
+                )
+                .join('\n              ')}
+            </ul>
+          </section>
+          <section>
+            <h2>Studio Reference &amp; FAQ</h2>
+            ${SERVER_FAQ_ITEMS.map(
+              (f) => `<article><h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p></article>`
+            ).join('\n            ')}
+          </section>
+        </main>
+      `;
+    } else if (pathname === '/shop') {
+      const cat = typeof req.query.category === 'string' && req.query.category !== 'All' ? req.query.category : null;
+      const searchQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (cat) {
+        title = `${cat} — Handcrafted by Vrindart Studio`;
+        description = `Explore ${cat} handcrafted in Muzaffarnagar, UP by Vrindart. Pure white cement finish, cushioned box packing, and India Post ₹80 / Courier ₹120 delivery.`;
+        canonical = `${baseUrl}/shop?category=${encodeURIComponent(cat)}`;
+      } else if (searchQ) {
+        title = `Search “${searchQ}” — Vrindart Collection`;
+        canonical = `${baseUrl}/shop`;
+        robots = 'noindex, follow';
+      } else {
+        title = 'Collection — White Cement Idols & Decor | Vrindart';
+        description =
+          'Browse Vrindart’s complete collection of hand-cast white cement idols, elephant decor, sacred brass urlis, and Pichwai artworks from Muzaffarnagar.';
+        canonical = `${baseUrl}/shop`;
+      }
+      const listed = cat ? catalog.filter((p) => p.category === cat) : catalog;
+      if (listed[0]?.imageUrl) {
+        ogImage = toAbs(listed[0].imageUrl);
+        ogImageAlt = listed[0].title;
+      }
+      schemaPayload = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          orgSchema,
+          { '@type': 'CollectionPage', name: title, description, url: canonical, isPartOf: { '@id': `${baseUrl}/#website` } },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/` },
+              { '@type': 'ListItem', position: 2, name: cat || 'Collection', item: canonical },
+            ],
+          },
+          {
+            '@type': 'ItemList',
+            itemListElement: listed.map((item, idx) => ({
+              '@type': 'ListItem',
+              position: idx + 1,
+              url: `${baseUrl}/product?id=${encodeURIComponent(item.id)}`,
+              name: item.title,
+            })),
+          },
+        ],
+      };
+      bodyHtml = `
+        <main>
+          <h1>${escapeHtml(cat || 'All Handcrafted Editions')} — Vrindart Studio</h1>
+          <ul>
+            ${listed
+              .map(
+                (item) =>
+                  `<li><a href="/product?id=${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a> — ₹${item.price.toLocaleString('en-IN')} · ${escapeHtml(item.subtitle)}</li>`
+              )
+              .join('\n            ')}
+          </ul>
+        </main>
+      `;
+    } else if (pathname === '/product') {
+      const pid = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+      const product = pid ? catalog.find((p) => p.id === pid) : undefined;
+      if (!product) {
+        statusCode = 404;
+        title = 'Edition Not Found | Vrindart';
+        description =
+          'The requested Vrindart sculptural edition could not be located. Browse our handcrafted white cement idols and spiritual decor.';
+        canonical = `${baseUrl}/shop`;
+        robots = 'noindex, follow';
+        bodyHtml = `
+          <main>
+            <h1>Edition Not Found</h1>
+            <p>Browse our active handcrafted collection on the <a href="/shop">Vrindart Collection page</a>.</p>
+          </main>
+        `;
+      } else {
+        const cleanTitle =
+          product.title.length > 48 ? `${product.title.slice(0, 47).trim()}…` : product.title;
+        title = `${cleanTitle} | Vrindart`;
+        description = `₹${product.price.toLocaleString('en-IN')} · ${product.subtitle}. Crafted in Muzaffarnagar with cushioned box packing (India Post ₹80 / Courier ₹120).`.slice(0, 160);
+        canonical = `${baseUrl}/product?id=${encodeURIComponent(product.id)}`;
+        ogType = 'product';
+        ogImage = toAbs(product.imageUrl);
+        ogImageAlt = `${product.title} by Vrindart`;
+        schemaPayload = {
+          '@context': 'https://schema.org',
+          '@graph': [
+            orgSchema,
+            {
+              '@type': 'Product',
+              '@id': `${canonical}#product`,
+              name: product.title,
+              description: product.description,
+              sku: product.id,
+              category: product.category,
+              image: [toAbs(product.imageUrl)],
+              brand: { '@type': 'Brand', name: 'Vrindart' },
+              offers: {
+                '@type': 'Offer',
+                url: canonical,
+                priceCurrency: 'INR',
+                price: String(product.price),
+                availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+                seller: { '@id': `${baseUrl}/#organization` },
+              },
+            },
+            {
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/` },
+                { '@type': 'ListItem', position: 2, name: product.category, item: `${baseUrl}/shop?category=${encodeURIComponent(product.category)}` },
+                { '@type': 'ListItem', position: 3, name: product.title, item: canonical },
+              ],
+            },
+          ],
+        };
+        bodyHtml = `
+          <main>
+            <h1>${escapeHtml(product.title)}</h1>
+            <p>${escapeHtml(product.subtitle)} · ₹${product.price.toLocaleString('en-IN')}</p>
+            <p>${escapeHtml(product.description)}</p>
+            <h2>Dimensions &amp; Care</h2>
+            <p>${escapeHtml(product.dimensions)} · ${escapeHtml(product.care)}</p>
+          </main>
+        `;
+      }
+    } else if (pathname === '/about') {
+      title = 'About Vrindart — Muzaffarnagar White Cement Idol & Spiritual Art Studio';
+      description =
+        'Learn how Vrindart hand-casts pure white cement idols, cures and paints each piece in Muzaffarnagar, UP, serves 150+ households, and ships pan-India cleanly.';
+      canonical = `${baseUrl}/about`;
+      ogImage = `${baseUrl}/assets/aistudio/20261031_085536_dc270c57.jpg`;
+      ogImageAlt = 'Vrindart white cement idols curing in Muzaffarnagar workshop';
+      schemaPayload = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          orgSchema,
+          websiteSchema,
+          { '@type': 'AboutPage', name: title, description, url: canonical, mainEntity: { '@id': `${baseUrl}/#organization` } },
+          {
+            '@type': 'Article',
+            headline: 'Inside Vrindart Studio: Crafting High-Density White Cement Idols in Muzaffarnagar',
+            description,
+            image: ogImage,
+            author: { '@id': `${baseUrl}/#organization` },
+            publisher: { '@id': `${baseUrl}/#organization` },
+            mainEntityOfPage: canonical,
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/` },
+              { '@type': 'ListItem', position: 2, name: 'About Vrindart', item: canonical },
+            ],
+          },
+        ],
+      };
+      bodyHtml = `
+        <main>
+          <h1>Handcrafted White Cement Idols &amp; Sacred Studio Decor — About Vrindart</h1>
+          <p>Vrindart (vrindart.in) is an independent Indian sculptural studio based in Muzaffarnagar, Uttar Pradesh (PIN 251001). Before launching online, our white cement idols reached over 150 households through offline local markets.</p>
+          <h2>Four-Stage Muzaffarnagar Workshop Process</h2>
+          <p>Precision high-density pure white cement casting in silicone molds, natural curing and hand sanding, mineral acrylic hand-painting or raw stone-white finish, and 10 × 8 × 6 cm cushioned twin-divider box packing.</p>
+        </main>
+      `;
+    } else if (pathname === '/faq') {
+      title = 'Frequently Asked Questions — Materials, Packing & Delivery | Vrindart';
+      description =
+        'Answers on Vrindart white cement idol durability, 8.5 cm sizing, DIY raw casts, India Post (₹80) & Courier (₹120) shipping, and unboxing video refund policy.';
+      canonical = `${baseUrl}/faq`;
+      schemaPayload = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          orgSchema,
+          websiteSchema,
+          {
+            '@type': 'FAQPage',
+            name: title,
+            url: canonical,
+            mainEntity: SERVER_FAQ_ITEMS.map((faq) => ({
+              '@type': 'Question',
+              name: faq.question,
+              acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+            })),
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/` },
+              { '@type': 'ListItem', position: 2, name: 'FAQ', item: canonical },
+            ],
+          },
+        ],
+      };
+      bodyHtml = `
+        <main>
+          <h1>Materials, Sizing, Packing &amp; India Delivery FAQ — Vrindart</h1>
+          ${SERVER_FAQ_ITEMS.map(
+            (f) => `<article><h2>${escapeHtml(f.question)}</h2><p>${escapeHtml(f.answer)}</p></article>`
+          ).join('\n          ')}
+        </main>
+      `;
+    } else if (pathname === '/cart' || pathname === '/auth' || pathname === '/admin') {
+      robots = 'noindex, nofollow';
+      canonical = `${baseUrl}${pathname}`;
+      title = pathname === '/cart'
+        ? 'Shopping Bag & Checkout | Vrindart'
+        : pathname === '/auth'
+        ? 'Patron Account & Order History | Vrindart'
+        : 'Studio Admin Console | Vrindart';
+    } else {
+      statusCode = 404;
+      title = 'Page Not Found | Vrindart';
+      canonical = `${baseUrl}/`;
+      robots = 'noindex, follow';
+      bodyHtml = `<main><h1>Page Not Found</h1><p>Explore Vrindart’s handcrafted editions on <a href="/">Home</a> or <a href="/shop">Collection</a>.</p></main>`;
+    }
+
+    let html = templateHtml;
+    html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
+    html = html.replace(
+      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="description" content="${escapeHtml(description)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="robots" content="${escapeHtml(robots)}" />`
+    );
+    html = html.replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+      `<link rel="canonical" href="${escapeHtml(canonical)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:type" content="${escapeHtml(ogType)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:url" content="${escapeHtml(canonical)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:title" content="${escapeHtml(title)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:description" content="${escapeHtml(description)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image" content="${escapeHtml(ogImage)}" />`
+    );
+    html = html.replace(
+      /<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image:alt" content="${escapeHtml(ogImageAlt)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:title" content="${escapeHtml(title)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:description" content="${escapeHtml(description)}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`
+    );
+    html = html.replace(
+      /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
+      `<script type="application/ld+json">\n${JSON.stringify(schemaPayload, null, 2)}\n    </script>`
+    );
+
+    if (bodyHtml) {
+      html = html.replace(
+        /<div\s+id="root"><\/div>/i,
+        `<div id="root">${navHtml}${bodyHtml}${footerHtml}</div>`
+      );
+    }
+
+    return { html, statusCode };
+  };
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
+
     app.use(vite.middlewares);
+
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      if (
+        req.path.startsWith('/api/') ||
+        path.extname(req.path) !== ''
+      ) {
+        next();
+        return;
+      }
+      try {
+        const rawIndex = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+        const { html, statusCode } = await renderSeoHtmlShell(req, rawIndex);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, html);
+        res.status(statusCode).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const distIndexPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+
+    app.get('*', async (req: Request, res: Response) => {
+      try {
+        const rawIndex = fs.readFileSync(distIndexPath, 'utf8');
+        const { html, statusCode } = await renderSeoHtmlShell(req, rawIndex);
+        res.status(statusCode).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
+      } catch {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 

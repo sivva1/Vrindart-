@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
-const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'ageless-keyword-v4cnq';
-const FIREBASE_DATABASE_ID =
+export const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'ageless-keyword-v4cnq';
+export const FIREBASE_DATABASE_ID =
   process.env.FIREBASE_DATABASE_ID || 'ai-studio-203e84fb-1a9f-4757-9e79-51a55c3a5d7e';
 
 export const SEED_CATALOG_FALLBACK = {
@@ -31,6 +31,12 @@ let certCache = null;
 
 export const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{4,120}$/;
 export const SAFE_HEX_SIG_REGEX = /^[a-fA-F0-9]{32,200}$/;
+
+export function cleanEnv(val) {
+  return typeof val === 'string'
+    ? val.replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim()
+    : '';
+}
 
 export function applyStrictCors(req, res, methods = 'POST, OPTIONS') {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -135,18 +141,29 @@ export async function verifyFirebaseRequest(req, res) {
       throw new Error('Token issuer mismatch.');
     }
     if (!payload.sub || typeof payload.exp !== 'number' || payload.exp <= nowSec) {
-      throw new Error('Authentication token expired.');
+      throw new Error('Authentication token has expired.');
     }
     if (!payload.email_verified) {
       res.status(403).json({ error: 'Verified email required before placing an order.' });
       return null;
     }
 
-    return { uid: payload.sub, email: payload.email || '' };
+    return { uid: payload.sub, email: payload.email || '', token };
   } catch (err) {
     res.status(401).json({ error: err instanceof Error ? err.message : 'Authentication failed.' });
     return null;
   }
+}
+
+export function readFirestoreNumber(field) {
+  if (!field) return NaN;
+  if (typeof field.doubleValue === 'number') return field.doubleValue;
+  if (typeof field.integerValue === 'string') return Number(field.integerValue);
+  return NaN;
+}
+
+export function readFirestoreString(field) {
+  return typeof field?.stringValue === 'string' ? field.stringValue : '';
 }
 
 export async function fetchAuthoritativeProduct(productId) {
@@ -161,18 +178,9 @@ export async function fetchAuthoritativeProduct(productId) {
     throw new Error('Unable to verify product price from Firestore.');
   }
   const doc = await resp.json();
-  const priceField = doc.fields?.price;
-  const stockField = doc.fields?.stock;
-  const titleField = doc.fields?.title;
-  const price =
-    typeof priceField?.doubleValue === 'number'
-      ? priceField.doubleValue
-      : Number(priceField?.integerValue);
-  const stock =
-    typeof stockField?.doubleValue === 'number'
-      ? stockField.doubleValue
-      : Number(stockField?.integerValue);
-  const title = typeof titleField?.stringValue === 'string' ? titleField.stringValue : undefined;
+  const price = readFirestoreNumber(doc.fields?.price);
+  const stock = readFirestoreNumber(doc.fields?.stock);
+  const title = readFirestoreString(doc.fields?.title) || undefined;
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
     throw new Error('Invalid product pricing metadata.');
   }
@@ -276,22 +284,14 @@ export async function computeVerifiedTotalINR(items, shippingMethodRaw) {
 }
 
 export function getRazorpayCredentials() {
-  const clean = (val) =>
-    typeof val === 'string'
-      ? val.replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim()
-      : '';
-  const keyId = clean(process.env.RAZORPAY_KEY_ID);
-  const keySecret = clean(process.env.RAZORPAY_KEY_SECRET);
+  const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
   return { keyId, keySecret };
 }
 
 export function getTurnstileCredentials() {
-  const clean = (val) =>
-    typeof val === 'string'
-      ? val.replace(/[\r\n]/g, '').trim().replace(/^["']|["']$/g, '').trim()
-      : '';
-  const siteKey = clean(process.env.TURNSTILE_SITE_KEY || process.env.VITE_TURNSTILE_SITE_KEY);
-  const secretKey = clean(process.env.TURNSTILE_SECRET_KEY);
+  const siteKey = cleanEnv(process.env.TURNSTILE_SITE_KEY || process.env.VITE_TURNSTILE_SITE_KEY);
+  const secretKey = cleanEnv(process.env.TURNSTILE_SECRET_KEY);
   return { siteKey, secretKey };
 }
 

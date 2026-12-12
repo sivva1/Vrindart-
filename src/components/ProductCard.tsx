@@ -41,8 +41,10 @@ export function ProductCard({ product }: { product: Product }) {
               <img
                 key={`${imgUrl}-${idx}`}
                 src={imgUrl}
-                alt={`${product.title} view ${idx + 1}`}
+                alt={`${product.title} — ${product.category} by Vrindart view ${idx + 1}`}
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 onError={() => {
                   if (idx === 0) setImgError(true);
                 }}

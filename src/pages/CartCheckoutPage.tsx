@@ -1,9 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Lock, Mail, Minus, Plus, Printer, ShieldCheck, Trash2, Truck, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Lock,
+  Mail,
+  Minus,
+  Plus,
+  Printer,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR } from '../lib/format';
+import { getRazorpayConstructor, loadRazorpayScript } from '../lib/razorpay';
 import {
   lookupIndianPincode,
   lookupIndianPincodeLive,
@@ -22,12 +34,6 @@ import {
   type OrderRecord,
   type ShippingMethod,
 } from '../types';
-
-interface RazorpayWindow extends Window {
-  Razorpay?: new (options: Record<string, unknown>) => {
-    open: () => void;
-  };
-}
 
 interface SandboxModalState {
   orderId: string;
@@ -53,25 +59,6 @@ async function parseApiJson<T>(resp: Response): Promise<T> {
     }
     throw new Error(`Payment server returned HTTP ${resp.status}: ${snippet || 'Unexpected response'}`);
   }
-}
-
-async function loadRazorpayScript(): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  if ((window as RazorpayWindow).Razorpay) return true;
-  return new Promise((resolve) => {
-    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean((window as RazorpayWindow).Razorpay)), { once: true });
-      existing.addEventListener('error', () => resolve(false), { once: true });
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(Boolean((window as RazorpayWindow).Razorpay));
-    script.onerror = () => resolve(false);
-    document.head.appendChild(script);
-  });
 }
 
 export function CartCheckoutPage() {
@@ -408,7 +395,7 @@ export function CartCheckoutPage() {
           throw new Error('Razorpay Key ID is missing from server configuration.');
         }
         const loaded = await loadRazorpayScript();
-        const rzpCtor = (window as RazorpayWindow).Razorpay;
+        const rzpCtor = getRazorpayConstructor();
         if (!loaded || !rzpCtor) {
           throw new Error('Unable to load Razorpay Checkout. Please disable blockers or refresh.');
         }
@@ -911,7 +898,7 @@ export function CartCheckoutPage() {
 
             <div className="pt-4 border-t border-black/8 space-y-2.5 text-sm">
               <div className="flex justify-between text-[#5C574F]">
-                <span>Subtotal</span>
+                <span>Product Subtotal</span>
                 <span className="tabular-nums">{formatINR(cartSubtotal)}</span>
               </div>
               <div className="flex justify-between text-[#5C574F]">
@@ -921,7 +908,7 @@ export function CartCheckoutPage() {
                 </span>
               </div>
               <div className="pt-3 border-t border-black/8 flex justify-between text-base font-semibold text-[#1C1A17]">
-                <span>Total (INR)</span>
+                <span>Total Payable (INR)</span>
                 <span className="tabular-nums">{formatINR(totalAmount)}</span>
               </div>
             </div>

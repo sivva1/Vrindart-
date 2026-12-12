@@ -2,35 +2,77 @@ import { useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 
-export const VRINDART_FAQ_ITEMS: { question: string; answer: string }[] = [
+export interface FaqEntry {
+  category: string;
+  question: string;
+  answer: string;
+}
+
+export const VRINDART_FAQ_ITEMS: FaqEntry[] = [
   {
+    category: 'Materials & Craftsmanship',
     question: 'What material are Vrindart idols and decor figurines made from?',
     answer:
-      'Vrindart idols and decor pieces are poured in small batches using high-density pure white cement inside precision silicone molds at our Muzaffarnagar, Uttar Pradesh studio. They are naturally cured for crisp facial detailing and chip resistance, then finished either in raw matte stone-white or hand-painted with sealed mineral acrylics and antique gold accents.',
+      'Vrindart idols and decor sculptures are cast in small studio batches using high-density pure white cement inside precision silicone molds at our Muzaffarnagar, Uttar Pradesh workshop. Pieces are cured naturally for crisp facial detailing and solid weight, then finished either in raw unpigmented stone-white or hand-painted stroke by stroke using sealed mineral acrylics and antique gold accents.',
   },
   {
-    question: 'How tall are the standard White Cement Ganesh & Lakshmi idols?',
+    category: 'Materials & Craftsmanship',
+    question: 'Are raw unpainted white cement idols available for DIY painting?',
     answer:
-      'Our signature White Cement Ganesh & Lakshmi sets and Baby Ganesha editions stand 8.5 cm tall, proportioned cleanly for compact home mandirs, work desks, car dashboards, and festive gifting shelves.',
+      'Yes. Our Matte Raw White Cement Lakshmi Idol (8.5 cm, 195 g) is cast in pure unpigmented stone-white cement without surface paint, making it suitable both for minimalist home altars and personal DIY acrylic painting.',
   },
   {
-    question: 'How does Vrindart pack fragile white cement murtis for shipping across India?',
+    category: 'Sizing & Editions',
+    question: 'How tall are Vrindart White Cement Ganesh & Lakshmi idols?',
     answer:
-      'Every idol pair ships inside a dedicated 10 × 8 × 6 cm cushioned twin-divider box with individual bubble compartments protecting each crown, trunk, and lotus pedestal throughout transit.',
+      'Our flagship White Cement Ganesh & Lakshmi sets, Baby Ganesha, and Festive Altar editions measure 8.5 cm in height—proportioned thoughtfully for home mandirs, study tables, office desks, car dashboards, and compact festive gifting.',
   },
   {
-    question: 'What are the delivery charges, transit times, and damage refund policy?',
+    category: 'Sizing & Editions',
+    question: 'What other spiritual home decor categories does Vrindart offer besides white cement idols?',
     answer:
-      'Vrindart offers two pan-India delivery options from Muzaffarnagar (251001): India Post Registered Parcel for ₹80 (3–12+ business days by region; if doorstep delivery is missed or unavailable, collect from your nearest Post Office) or Other Courier Delivery for ₹120 (2–9+ business days). Claims for transit damage refunds or replacements are valid ONLY with a continuous, uncut 360-degree unboxing video starting from the sealed parcel.',
+      'Alongside hand-painted and raw White Cement Idols, Vrindart curates White Cement Elephant Decor pairs with metallic gold accents, hand-forged antique Sacred Brass urlis, and mineral-pigment 24k gold-leaf Pichwai spiritual artworks.',
   },
   {
-    question: 'Can I buy unpainted white cement idols for DIY painting?',
+    category: 'Packaging & Care',
+    question: 'How does Vrindart pack fragile white cement murtis for pan-India shipping?',
     answer:
-      'Yes. Our Matte Raw White Cement Lakshmi Idol is cast in pure unpigmented stone-white cement without surface paint, making it ideal both for minimalist interiors and custom home painting.',
+      'Standard 8.5 cm idol pairs ship inside a dedicated 10 × 8 × 6 cm cushioned twin-divider box with individual multi-layer bubble compartments that isolate crowns, trunks, and lotus pedestals against transit vibration.',
+  },
+  {
+    category: 'Packaging & Care',
+    question: 'How should I clean and care for painted or raw white cement idols?',
+    answer:
+      'Dust gently with a dry soft paintbrush or clean microfiber cloth. Keep white cement idols indoors away from prolonged water immersion, harsh chemicals, or abrasive scrubbers to preserve matte mineral pigments and gold accents.',
+  },
+  {
+    category: 'Shipping & Delivery',
+    question: 'What are the pan-India delivery charges and carrier options?',
+    answer:
+      'Orders dispatch within 1–2 business days from Muzaffarnagar, Uttar Pradesh (PIN 251001). Patrons can choose India Post Registered Parcel for ₹80 or Other Courier Delivery for ₹120 at checkout across serviceable Indian PIN codes.',
+  },
+  {
+    category: 'Shipping & Delivery',
+    question: 'What happens if an India Post parcel cannot be delivered at my doorstep?',
+    answer:
+      'If India Post attempts delivery while no recipient is available or in remote beat zones, the parcel is held at your local destination Post Office—simply present your tracking reference and ID to collect it safely from your nearest Post Office.',
+  },
+  {
+    category: 'Returns & Payments',
+    question: 'What is Vrindart’s damage refund and replacement policy?',
+    answer:
+      'Refund or free replacement for transit damage is valid ONLY with a continuous, uncut 360-degree unboxing video filmed clearly from the sealed parcel (showing the shipping label and all 6 sides) emailed within 48 hours of delivery to vrindart7@gmail.com.',
+  },
+  {
+    category: 'Returns & Payments',
+    question: 'What payment methods are accepted on vrindart.in?',
+    answer:
+      'Vrindart accepts verified UPI, Credit/Debit Cards, Netbanking, and major wallets in Indian Rupees (INR) through server-verified Razorpay checkout with Cloudflare Turnstile protection.',
   },
 ];
 
 const DEFAULT_OG_IMAGE = '/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg';
+const WORKSHOP_IMAGE = '/assets/aistudio/20261031_085536_dc270c57.jpg';
 const BRAND_LOGO = '/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png';
 
 function toAbsoluteUrl(origin: string, maybeRelative: string): string {
@@ -38,6 +80,15 @@ function toAbsoluteUrl(origin: string, maybeRelative: string): string {
   if (/^https?:\/\//i.test(maybeRelative)) return maybeRelative;
   const normalized = maybeRelative.startsWith('/') ? maybeRelative : `/${maybeRelative}`;
   return `${origin}${normalized}`;
+}
+
+function getConfiguredSocialProfiles(): string[] {
+  const raw = import.meta.env.VITE_SOCIAL_PROFILES;
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => /^https?:\/\//i.test(entry));
 }
 
 function inferMaterial(product: Product): string {
@@ -113,8 +164,10 @@ export function SeoHead() {
     const baseCanonical = `${origin}${window.location.pathname}`;
     const logoUrl = toAbsoluteUrl(origin, BRAND_LOGO);
     const defaultImageUrl = toAbsoluteUrl(origin, DEFAULT_OG_IMAGE);
+    const workshopImageUrl = toAbsoluteUrl(origin, WORKSHOP_IMAGE);
+    const sameAs = getConfiguredSocialProfiles();
 
-    const orgSchema = {
+    const orgSchema: Record<string, unknown> = {
       '@type': 'HomeGoodsStore',
       '@id': `${origin}/#organization`,
       name: 'Vrindart',
@@ -122,9 +175,9 @@ export function SeoHead() {
       logo: logoUrl,
       image: defaultImageUrl,
       email: 'vrindart7@gmail.com',
-      priceRange: '₹₹',
+      priceRange: '₹549 – ₹42,000',
       description:
-        'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, cement elephant decor, sacred brass, and spiritual art made in Muzaffarnagar, Uttar Pradesh.',
+        'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, cement elephant decor, sacred brass, and Pichwai spiritual art made in Muzaffarnagar, Uttar Pradesh.',
       address: {
         '@type': 'PostalAddress',
         addressLocality: 'Muzaffarnagar',
@@ -136,6 +189,7 @@ export function SeoHead() {
         '@type': 'Country',
         name: 'India',
       },
+      ...(sameAs.length > 0 ? { sameAs } : {}),
     };
 
     const websiteSchema = {
@@ -164,7 +218,7 @@ export function SeoHead() {
 
     if (route.page === 'home') {
       canonical = `${origin}/`;
-      const featured = products.slice(0, 6);
+      const featured = products.slice(0, 8);
       structuredData = {
         '@context': 'https://schema.org',
         '@graph': [
@@ -182,7 +236,7 @@ export function SeoHead() {
           },
           {
             '@type': 'FAQPage',
-            mainEntity: VRINDART_FAQ_ITEMS.map((faq) => ({
+            mainEntity: VRINDART_FAQ_ITEMS.slice(0, 5).map((faq) => ({
               '@type': 'Question',
               name: faq.question,
               acceptedAnswer: {
@@ -194,9 +248,10 @@ export function SeoHead() {
         ],
       };
     } else if (route.page === 'shop') {
-      const cat = route.category && route.category !== 'All' && route.category !== 'Saved'
-        ? route.category
-        : null;
+      const cat =
+        route.category && route.category !== 'All' && route.category !== 'Saved'
+          ? route.category
+          : null;
       const searchQ = route.q?.trim();
 
       if (cat) {
@@ -251,11 +306,20 @@ export function SeoHead() {
         ],
       };
     } else if (route.page === 'product') {
-      const product = products.find((p) => p.id === route.id) || products[0];
-      if (product) {
-        const cleanTitle = product.title.length > 48
-          ? `${product.title.slice(0, 47).trim()}…`
-          : product.title;
+      const product = route.id ? products.find((p) => p.id === route.id) : undefined;
+      if (!product) {
+        title = 'Edition Not Found | Vrindart';
+        description =
+          'The requested Vrindart sculptural edition could not be located. Browse our active handcrafted collection of white cement idols and spiritual decor.';
+        canonical = `${origin}/shop`;
+        robots = 'noindex, follow';
+        structuredData = {
+          '@context': 'https://schema.org',
+          '@graph': [orgSchema, websiteSchema],
+        };
+      } else {
+        const cleanTitle =
+          product.title.length > 48 ? `${product.title.slice(0, 47).trim()}…` : product.title;
         title = `${cleanTitle} | Vrindart`;
         description = `₹${product.price.toLocaleString('en-IN')} · ${product.subtitle}. Crafted in Muzaffarnagar with cushioned box packing (India Post ₹80 / Courier ₹120).`.slice(
           0,
@@ -367,14 +431,86 @@ export function SeoHead() {
           ],
         };
       }
+    } else if (route.page === 'about') {
+      title = 'About Vrindart — Muzaffarnagar White Cement Idol & Spiritual Art Studio';
+      description =
+        'Learn how Vrindart hand-casts pure white cement idols, cures and paints each piece in Muzaffarnagar, UP, serves 150+ households, and ships pan-India cleanly.';
+      canonical = `${origin}/about`;
+      ogImage = workshopImageUrl;
+      ogImageAlt = 'Vrindart white cement idols curing in our Muzaffarnagar, Uttar Pradesh workshop';
+      structuredData = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          orgSchema,
+          websiteSchema,
+          {
+            '@type': 'AboutPage',
+            name: title,
+            description,
+            url: canonical,
+            isPartOf: { '@id': `${origin}/#website` },
+            mainEntity: { '@id': `${origin}/#organization` },
+          },
+          {
+            '@type': 'Article',
+            headline: 'Inside Vrindart Studio: Crafting High-Density White Cement Idols in Muzaffarnagar',
+            description,
+            image: workshopImageUrl,
+            author: { '@id': `${origin}/#organization` },
+            publisher: { '@id': `${origin}/#organization` },
+            mainEntityOfPage: canonical,
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: 'About Vrindart', item: canonical },
+            ],
+          },
+        ],
+      };
+    } else if (route.page === 'faq') {
+      title = 'Frequently Asked Questions — Materials, Packing & Delivery | Vrindart';
+      description =
+        'Answers on Vrindart white cement idol durability, 8.5 cm sizing, DIY raw casts, India Post (₹80) & Courier (₹120) shipping, and unboxing video refund policy.';
+      canonical = `${origin}/faq`;
+      structuredData = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          orgSchema,
+          websiteSchema,
+          {
+            '@type': 'FAQPage',
+            name: title,
+            url: canonical,
+            mainEntity: VRINDART_FAQ_ITEMS.map((faq) => ({
+              '@type': 'Question',
+              name: faq.question,
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: faq.answer,
+              },
+            })),
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: 'FAQ', item: canonical },
+            ],
+          },
+        ],
+      };
     } else if (route.page === 'cart') {
       title = 'Shopping Bag & Checkout | Vrindart';
-      description = 'Complete your verified Razorpay order with India Post (₹80) or Other Courier (₹120) pan-India delivery from Vrindart Studio.';
+      description =
+        'Complete your verified Razorpay order with India Post (₹80) or Other Courier (₹120) pan-India delivery from Vrindart Studio.';
       canonical = `${origin}/cart`;
       robots = 'noindex, nofollow';
     } else if (route.page === 'auth') {
       title = 'Patron Account & Order History | Vrindart';
-      description = 'Manage your saved shipping address, track handcrafted orders, and rate verified purchases at Vrindart.';
+      description =
+        'Manage your saved shipping address, track handcrafted orders, and rate verified purchases at Vrindart.';
       canonical = `${origin}/auth`;
       robots = 'noindex, nofollow';
     } else if (route.page === 'admin') {

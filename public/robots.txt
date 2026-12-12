@@ -2,6 +2,9 @@ User-agent: *
 Allow: /
 Allow: /shop
 Allow: /product
+Allow: /about
+Allow: /faq
+Allow: /sitemap.xml
 Allow: /llms.txt
 Allow: /llms-full.txt
 Disallow: /admin

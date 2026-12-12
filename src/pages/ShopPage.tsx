@@ -14,7 +14,7 @@ export function ShopPage({
   initialCategory?: string;
   initialQuery?: string;
 }) {
-  const { products, productsLoading, savedIds } = useStore();
+  const { products, productsLoading, savedIds, navigate } = useStore();
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'All');
   const [searchQuery, setSearchQuery] = useState(initialQuery || '');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
@@ -82,14 +82,19 @@ export function ShopPage({
 
       {/* Filter & Search Bar */}
       <div className="py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-black/8">
-        <div className="flex flex-wrap items-center gap-2">
+        <nav aria-label="Category filter" className="flex flex-wrap items-center gap-2">
           {categories.map((cat) => {
             const active = selectedCategory === cat;
+            const href = cat === 'All' ? '/shop' : `/shop?category=${encodeURIComponent(cat)}`;
             return (
-              <button
+              <a
                 key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
+                href={href}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setSelectedCategory(cat);
+                  navigate({ page: 'shop', category: cat === 'All' ? undefined : cat });
+                }}
                 className={`px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
                   active
                     ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
@@ -97,7 +102,7 @@ export function ShopPage({
                 }`}
               >
                 {cat}
-              </button>
+              </a>
             );
           })}
           <button
@@ -116,7 +121,7 @@ export function ShopPage({
             />
             <span className="tabular-nums">Saved ({savedIds.length})</span>
           </button>
-        </div>
+        </nav>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <label className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-black/12 text-xs text-[#47423B] cursor-pointer select-none whitespace-nowrap">

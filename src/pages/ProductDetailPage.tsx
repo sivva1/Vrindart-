@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -41,7 +40,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     deleteVerifiedReview,
     showToast,
   } = useStore();
-  const product = products.find((p) => p.id === productId) || products[0];
+  const product = productId ? products.find((p) => p.id === productId) : undefined;
 
   const [qty, setQty] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -129,15 +128,21 @@ export function ProductDetailPage({ productId }: { productId: string }) {
 
   if (!product) {
     return (
-      <main className="max-w-4xl mx-auto px-4 py-20 text-center">
-        <h1 className="font-serif text-3xl text-[#1C1A17] mb-4">Edition Not Found</h1>
-        <button
-          type="button"
-          onClick={() => navigate({ page: 'shop' })}
-          className="px-6 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium"
+      <main className="max-w-4xl mx-auto px-4 py-20 text-center space-y-4">
+        <h1 className="font-serif text-3xl text-[#1C1A17]">Edition Not Found</h1>
+        <p className="text-sm text-[#5C574F] max-w-md mx-auto">
+          The requested sculptural edition may have moved or its link may be incomplete.
+        </p>
+        <a
+          href="/shop"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate({ page: 'shop' });
+          }}
+          className="inline-block px-6 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
         >
           Return to Collection
-        </button>
+        </a>
       </main>
     );
   }
@@ -190,15 +195,34 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   return (
     <main className="pb-24 md:pb-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 lg:py-12">
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <button
-            type="button"
-            onClick={() => navigate({ page: 'shop' })}
-            className="inline-flex items-center gap-2 text-xs font-medium text-[#5C574F] hover:text-[#0D261F] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Collection</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-[#5C574F]">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'home' });
+              }}
+              className="hover:text-[#0D261F] transition-colors"
+            >
+              Home
+            </a>
+            <span aria-hidden="true">/</span>
+            <a
+              href={`/shop?category=${encodeURIComponent(product.category)}`}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'shop', category: product.category });
+              }}
+              className="hover:text-[#0D261F] transition-colors"
+            >
+              {product.category}
+            </a>
+            <span aria-hidden="true">/</span>
+            <span className="text-[#1C1A17] font-medium truncate max-w-[220px] sm:max-w-none">
+              {product.title}
+            </span>
+          </nav>
 
           <button
             type="button"
@@ -253,8 +277,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   <img
                     key={`${imgUrl}-${idx}`}
                     src={imgUrl}
-                    alt={`${product.title} slide ${idx + 1}`}
+                    alt={`${product.title} — ${product.category} by Vrindart view ${idx + 1}`}
                     referrerPolicy="no-referrer"
+                    fetchPriority={idx === 0 ? 'high' : undefined}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
                     style={
                       zoomActive && idx === slideIndex
                         ? {
@@ -346,8 +373,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   >
                     <img
                       src={imgUrl}
-                      alt={`${product.title} view ${idx + 1}`}
+                      alt={`${product.title} thumbnail ${idx + 1}`}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </button>
@@ -861,13 +890,16 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   Pairs Well Together
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate({ page: 'shop' })}
+              <a
+                href="/shop"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate({ page: 'shop' });
+                }}
                 className="text-xs font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059]"
               >
                 View All
-              </button>
+              </a>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8">

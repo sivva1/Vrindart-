@@ -78,52 +78,90 @@ export function Navbar() {
       <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAF7F2]/90 border-b border-black/8 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => navigate({ page: 'home' })}
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate({ page: 'home' });
+            }}
             className="font-serif text-2xl font-semibold tracking-tight text-[#0D261F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0D261F]"
           >
             Vrindart
-          </button>
+          </a>
 
-          {/* Zone 2: 4-5 Concise Single-Line Links */}
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'home' })}
+          {/* Zone 2: Semantic Crawl-Friendly Navigation Links */}
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6 lg:gap-7">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'home' });
+              }}
               className={linkClass(route.page === 'home')}
             >
               Home
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'shop' })}
+            </a>
+            <a
+              href="/shop"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'shop' });
+              }}
               className={linkClass(route.page === 'shop')}
             >
               Collection
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'cart' })}
+            </a>
+            <a
+              href="/about"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'about' });
+              }}
+              className={linkClass(route.page === 'about')}
+            >
+              About
+            </a>
+            <a
+              href="/faq"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'faq' });
+              }}
+              className={linkClass(route.page === 'faq')}
+            >
+              FAQ
+            </a>
+            <a
+              href="/cart"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'cart' });
+              }}
               className={linkClass(route.page === 'cart')}
             >
               Checkout
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'auth' })}
+            </a>
+            <a
+              href="/auth"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'auth' });
+              }}
               className={linkClass(route.page === 'auth')}
             >
               {user ? 'Account' : 'Sign In'}
-            </button>
+            </a>
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => navigate({ page: 'admin' })}
+              <a
+                href="/admin"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate({ page: 'admin' });
+                }}
                 className={linkClass(route.page === 'admin')}
               >
                 Studio Admin
-              </button>
+              </a>
             )}
           </nav>
 
@@ -177,40 +215,66 @@ export function Navbar() {
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <nav className="mt-6 flex flex-col gap-4">
-                <button
-                  type="button"
-                  onClick={() => {
+              <nav aria-label="Mobile navigation" className="mt-6 flex flex-col gap-4">
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
                     setMobileMenuOpen(false);
                     navigate({ page: 'home' });
                   }}
                   className="text-left text-base font-medium text-[#1C1A17] py-1.5"
                 >
                   Home
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                </a>
+                <a
+                  href="/shop"
+                  onClick={(e) => {
+                    e.preventDefault();
                     setMobileMenuOpen(false);
                     navigate({ page: 'shop' });
                   }}
                   className="text-left text-base font-medium text-[#1C1A17] py-1.5"
                 >
                   Collection
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                </a>
+                <a
+                  href="/about"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'about' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  About Studio
+                </a>
+                <a
+                  href="/faq"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'faq' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  FAQ
+                </a>
+                <a
+                  href="/cart"
+                  onClick={(e) => {
+                    e.preventDefault();
                     setMobileMenuOpen(false);
                     navigate({ page: 'cart' });
                   }}
                   className="text-left text-base font-medium text-[#1C1A17] py-1.5"
                 >
                   Checkout
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                </a>
+                <a
+                  href="/auth"
+                  onClick={(e) => {
+                    e.preventDefault();
                     setMobileMenuOpen(false);
                     navigate({ page: 'auth' });
                   }}
@@ -218,18 +282,19 @@ export function Navbar() {
                 >
                   <UserIcon className="w-4 h-4 text-[#C5A059]" />
                   <span>{user ? 'My Account' : 'Sign In'}</span>
-                </button>
+                </a>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <a
+                    href="/admin"
+                    onClick={(e) => {
+                      e.preventDefault();
                       setMobileMenuOpen(false);
                       navigate({ page: 'admin' });
                     }}
                     className="text-left text-base font-medium text-[#0D261F] py-1.5"
                   >
                     Studio Admin
-                  </button>
+                  </a>
                 )}
               </nav>
             </div>
@@ -272,10 +337,11 @@ export function Navbar() {
                 </p>
               ) : (
                 filteredSearch.map((item) => (
-                  <button
+                  <a
                     key={item.id}
-                    type="button"
-                    onClick={() => {
+                    href={`/product?id=${encodeURIComponent(item.id)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
                       setSearchOpen(false);
                       setSearchTerm('');
                       navigate({ page: 'product', id: item.id });
@@ -284,8 +350,10 @@ export function Navbar() {
                   >
                     <img
                       src={item.imageUrl}
-                      alt={item.title}
+                      alt={`${item.title} by Vrindart`}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-12 h-12 object-cover bg-[#F2ECE1] shrink-0"
                     />
                     <div className="flex-1 min-w-0">
@@ -299,7 +367,7 @@ export function Navbar() {
                     <span className="text-xs font-semibold text-[#1C1A17] tabular-nums shrink-0">
                       {formatINR(item.price)}
                     </span>
-                  </button>
+                  </a>
                 ))
               )}
             </div>

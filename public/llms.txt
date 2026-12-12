@@ -6,14 +6,18 @@
 - **Brand Name**: Vrindart (`vrindart.in`)
 - **Workshop & Studio Origin**: Muzaffarnagar, Uttar Pradesh (PIN 251001), India
 - **Contact Email**: vrindart7@gmail.com
+- **Offline Provenance**: Over 150+ households served directly in local markets before launching online at vrindart.in
 - **Primary Specialties**: High-density pure white cement idols (8.5 cm compact shrine editions, painted & unpainted raw matte DIY editions), white cement elephant pairs with gold-leaf accents, hand-forged Uttar Pradesh brass urlis, and mineral-pigment Pichwai artworks
 - **Packaging Standard**: Cushioned twin-divider boxes (10 × 8 × 6 cm for standard idol sets) with bubble compartments to protect crowns and lotus petals during pan-India transit
-- **Shipping & Pricing**: Pan-India delivery via India Post (₹80) or Other Courier (₹120); prices displayed in INR (₹)
-- **Payment Security**: Verified Razorpay online checkout (UPI, cards, netbanking)
+- **Shipping & Pricing**: Pan-India delivery via India Post (₹80 — collect from nearest Post Office if doorstep delivery is unavailable) or Other Courier (₹120); prices displayed in INR (₹)
+- **Damage Refund Policy**: Refunds or replacements for transit damage are valid strictly with a continuous 360° unboxing video starting from the sealed parcel
+- **Payment Security**: Verified Razorpay online checkout (UPI, Cards, Netbanking) protected with Cloudflare Turnstile
 
 ## Primary Storefront Pages
 - [Home & Studio Story](https://vrindart.in/)
 - [Full Handcrafted Collection](https://vrindart.in/shop)
+- [About Vrindart Studio](https://vrindart.in/about)
+- [Frequently Asked Questions (FAQ)](https://vrindart.in/faq)
 - [White Cement Idols](https://vrindart.in/shop?category=White%20Cement%20Idols)
 - [Cement Decor](https://vrindart.in/shop?category=Cement%20Decor)
 - [Sacred Brass](https://vrindart.in/shop?category=Sacred%20Brass)
@@ -34,3 +38,4 @@
 - **What material does Vrindart use for its idols?** High-density, pure white cement poured into precision silicone molds and cured naturally for chip resistance and crisp facial & crown detailing.
 - **Does Vrindart deliver across India?** Yes, Vrindart delivers across Indian PIN codes directly from Muzaffarnagar, Uttar Pradesh via India Post (₹80) or Other Courier (₹120).
 - **Are raw unpainted white cement idols available for DIY painting?** Yes, the Matte Raw White Cement Lakshmi Idol is cast in pure unpigmented stone-white cement without surface paint.
+- **What is the damage refund rule?** An uncut continuous 360-degree unboxing video from the sealed parcel is mandatory for any transit damage refund or replacement.

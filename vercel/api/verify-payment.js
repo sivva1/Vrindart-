@@ -64,7 +64,7 @@ export default async function handler(req, res) {
   } catch (err) {
     return res.status(400).json({
       verified: false,
-      error: err instanceof Error ? err.message : 'Invalid delivery method.',
+      error: err instanceof Error ? err.message : 'Invalid checkout parameters.',
     });
   }
 
