@@ -1356,7 +1356,12 @@ async function createServer(): Promise<void> {
       '@id': `${baseUrl}/#organization`,
       name: 'Vrindart',
       url: baseUrl,
-      logo: `${baseUrl}/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png`,
+      logo: {
+        '@type': 'ImageObject',
+        url: `${baseUrl}/icon-512x512.png`,
+        width: 512,
+        height: 512,
+      },
       image: `${baseUrl}/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg`,
       email: 'vrindart7@gmail.com',
       priceRange: '₹549 – ₹42,000',

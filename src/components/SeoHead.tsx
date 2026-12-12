@@ -73,7 +73,7 @@ export const VRINDART_FAQ_ITEMS: FaqEntry[] = [
 
 const DEFAULT_OG_IMAGE = '/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg';
 const WORKSHOP_IMAGE = '/assets/aistudio/20261031_085536_dc270c57.jpg';
-const BRAND_LOGO = '/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png';
+const BRAND_LOGO = '/icon-512x512.png';
 
 function toAbsoluteUrl(origin: string, maybeRelative: string): string {
   if (!maybeRelative) return `${origin}${DEFAULT_OG_IMAGE}`;
@@ -181,7 +181,12 @@ export function SeoHead() {
       '@id': `${origin}/#organization`,
       name: 'Vrindart',
       url: origin,
-      logo: logoUrl,
+      logo: {
+        '@type': 'ImageObject',
+        url: logoUrl,
+        width: 512,
+        height: 512,
+      },
       image: defaultImageUrl,
       email: 'vrindart7@gmail.com',
       priceRange: '₹549 – ₹42,000',
