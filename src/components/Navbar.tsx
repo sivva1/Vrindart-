@@ -77,16 +77,24 @@ export function Navbar() {
 
       <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAF7F2]/90 border-b border-black/8 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+          {/* Zone 1: Single-line Brand Wordmark + Monogram */}
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
               navigate({ page: 'home' });
             }}
-            className="font-serif text-2xl font-semibold tracking-tight text-[#0D261F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0D261F]"
+            className="inline-flex items-center gap-2.5 font-serif text-2xl font-semibold tracking-tight text-[#0D261F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0D261F]"
           >
-            Vrindart
+            <img
+              src="/icon-192x192.png"
+              alt="Vrindart Studio monogram"
+              width={32}
+              height={32}
+              decoding="async"
+              className="w-8 h-8 object-cover border border-[#C5A059]/40 bg-[#FAF7F2]"
+            />
+            <span>Vrindart</span>
           </a>
 
           {/* Zone 2: Semantic Crawl-Friendly Navigation Links */}
@@ -205,7 +213,17 @@ export function Navbar() {
           <div className="relative z-10 w-72 max-w-[85vw] bg-[#FAF7F2] h-full p-6 flex flex-col justify-between border-r border-black/10">
             <div>
               <div className="flex items-center justify-between pb-5 border-b border-black/8">
-                <span className="font-serif text-xl font-semibold text-[#0D261F]">Vrindart</span>
+                <span className="inline-flex items-center gap-2 font-serif text-xl font-semibold text-[#0D261F]">
+                  <img
+                    src="/icon-192x192.png"
+                    alt="Vrindart monogram"
+                    width={28}
+                    height={28}
+                    decoding="async"
+                    className="w-7 h-7 object-cover border border-[#C5A059]/40 bg-[#FAF7F2]"
+                  />
+                  <span>Vrindart</span>
+                </span>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}

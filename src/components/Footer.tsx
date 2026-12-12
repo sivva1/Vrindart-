@@ -10,9 +10,10 @@ export function Footer() {
           <div className="md:col-span-5 space-y-4">
             <div className="flex items-center gap-3">
               <img
-                src="/assets/aistudio/file_0000000063288210ab1ff6f288beb711_70a89aad.png"
+                src="/icon-192x192.png"
                 alt="Vrindart Studio monogram"
-                referrerPolicy="no-referrer"
+                width={36}
+                height={36}
                 loading="lazy"
                 decoding="async"
                 className="w-9 h-9 object-cover bg-[#FAF7F2] border border-[#C5A059]/40"
