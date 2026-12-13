@@ -1386,7 +1386,8 @@ async function createServer(): Promise<void> {
       '@type': 'WebSite',
       '@id': `${baseUrl}/#website`,
       name: 'Vrindart',
-      url: baseUrl,
+      alternateName: ['vrindart.in', 'Vrindart Studio'],
+      url: `${baseUrl}/`,
       publisher: { '@id': `${baseUrl}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
@@ -1409,6 +1410,44 @@ async function createServer(): Promise<void> {
       '@graph': [
         orgSchema,
         websiteSchema,
+        {
+          '@type': 'ItemList',
+          '@id': `${baseUrl}/#sitenav`,
+          name: 'Primary Storefront Navigation',
+          itemListElement: [
+            { '@type': 'SiteNavigationElement', position: 1, name: 'Shop', url: `${baseUrl}/shop` },
+            {
+              '@type': 'SiteNavigationElement',
+              position: 2,
+              name: 'White Cement Idols',
+              url: `${baseUrl}/shop?category=White%20Cement%20Idols`,
+            },
+            {
+              '@type': 'SiteNavigationElement',
+              position: 3,
+              name: 'Cement Decor',
+              url: `${baseUrl}/shop?category=Cement%20Decor`,
+            },
+            {
+              '@type': 'SiteNavigationElement',
+              position: 4,
+              name: 'Sacred Brass',
+              url: `${baseUrl}/shop?category=Sacred%20Brass`,
+            },
+            {
+              '@type': 'SiteNavigationElement',
+              position: 5,
+              name: 'About Vrindart',
+              url: `${baseUrl}/about`,
+            },
+            {
+              '@type': 'SiteNavigationElement',
+              position: 6,
+              name: 'FAQ',
+              url: `${baseUrl}/faq`,
+            },
+          ],
+        },
         {
           '@type': 'ItemList',
           name: 'Vrindart Featured White Cement Idols & Decor',
@@ -1434,8 +1473,12 @@ async function createServer(): Promise<void> {
       <header>
         <nav aria-label="Primary navigation">
           <a href="/">Vrindart</a> ·
-          <a href="/shop">Collection</a> ·
-          <a href="/about">About</a> ·
+          <a href="/shop">Shop</a> ·
+          <a href="/shop?category=White%20Cement%20Idols">White Cement Idols</a> ·
+          <a href="/shop?category=Cement%20Decor">Cement Decor</a> ·
+          <a href="/shop?category=Sacred%20Brass">Sacred Brass</a> ·
+          <a href="/shop?category=Spiritual%20Art">Spiritual Art</a> ·
+          <a href="/about">About Vrindart</a> ·
           <a href="/faq">FAQ</a>
         </nav>
       </header>
@@ -1455,6 +1498,16 @@ async function createServer(): Promise<void> {
         <main>
           <h1>Sacred Form, Shaped in White Cement — Vrindart Studio</h1>
           <p>Hand-cast pure white cement idols, raw matte sculptures, and gold-accented elephant decor crafted in Muzaffarnagar, Uttar Pradesh in small studio batches and trusted in 150+ offline homes.</p>
+          <section>
+            <h2>Shop By Category</h2>
+            <ul>
+              <li><a href="/shop">All Handcrafted Editions</a></li>
+              <li><a href="/shop?category=White%20Cement%20Idols">White Cement Idols</a></li>
+              <li><a href="/shop?category=Cement%20Decor">Cement Decor</a></li>
+              <li><a href="/shop?category=Sacred%20Brass">Sacred Brass</a></li>
+              <li><a href="/shop?category=Spiritual%20Art">Spiritual Art</a></li>
+            </ul>
+          </section>
           <section>
             <h2>Featured Handcrafted Editions</h2>
             <ul>
@@ -1748,7 +1801,7 @@ async function createServer(): Promise<void> {
 
     if (bodyHtml) {
       html = html.replace(
-        /<div\s+id="root"><\/div>/i,
+        /<div\s+id="root">[\s\S]*?<!--SSR_ROOT_END--><\/div>|<div\s+id="root"><\/div>/i,
         `<div id="root">${navHtml}${bodyHtml}${footerHtml}</div>`
       );
     }

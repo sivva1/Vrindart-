@@ -12,6 +12,7 @@
       name="keywords"
       content="Vrindart, white cement idols, Ganesh Lakshmi murti, baby Ganesha white cement idol, white cement elephant decor, sacred brass urli, Pichwai art, Muzaffarnagar spiritual decor"
     />
+    <meta name="application-name" content="Vrindart" />
     <meta name="author" content="Vrindart Studio · Muzaffarnagar, Uttar Pradesh" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="theme-color" content="#0D261F" />
@@ -99,13 +100,27 @@
             "@type": "WebSite",
             "@id": "https://vrindart.in/#website",
             "name": "Vrindart",
-            "url": "https://vrindart.in",
+            "alternateName": ["vrindart.in", "Vrindart Studio"],
+            "url": "https://vrindart.in/",
             "publisher": { "@id": "https://vrindart.in/#organization" },
             "potentialAction": {
               "@type": "SearchAction",
               "target": "https://vrindart.in/shop?q={search_term_string}",
               "query-input": "required name=search_term_string"
             }
+          },
+          {
+            "@type": "ItemList",
+            "@id": "https://vrindart.in/#sitenav",
+            "name": "Primary Storefront Navigation",
+            "itemListElement": [
+              { "@type": "SiteNavigationElement", "position": 1, "name": "Shop", "url": "https://vrindart.in/shop" },
+              { "@type": "SiteNavigationElement", "position": 2, "name": "White Cement Idols", "url": "https://vrindart.in/shop?category=White%20Cement%20Idols" },
+              { "@type": "SiteNavigationElement", "position": 3, "name": "Cement Decor", "url": "https://vrindart.in/shop?category=Cement%20Decor" },
+              { "@type": "SiteNavigationElement", "position": 4, "name": "Sacred Brass", "url": "https://vrindart.in/shop?category=Sacred%20Brass" },
+              { "@type": "SiteNavigationElement", "position": 5, "name": "About Vrindart", "url": "https://vrindart.in/about" },
+              { "@type": "SiteNavigationElement", "position": 6, "name": "FAQ", "url": "https://vrindart.in/faq" }
+            ]
           }
         ]
       }
@@ -120,7 +135,7 @@
     <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
   </head>
   <body class="bg-[#FAF7F2] text-[#1C1A17] antialiased selection:bg-[#C5A059]/30 selection:text-[#0D261F]">
-    <div id="root"></div>
+    <div id="root"><!--SSR_ROOT_START--><header><nav aria-label="Primary navigation"><a href="/">Vrindart</a> · <a href="/shop">Shop</a> · <a href="/shop?category=White%20Cement%20Idols">White Cement Idols</a> · <a href="/shop?category=Cement%20Decor">Cement Decor</a> · <a href="/shop?category=Sacred%20Brass">Sacred Brass</a> · <a href="/about">About Vrindart</a> · <a href="/faq">FAQ</a></nav></header><main><h1>Vrindart — Handcrafted White Cement Idols &amp; Spiritual Art</h1><p>Hand-cast pure white cement Ganesh-Lakshmi idols, Baby Ganesha murtis, alabaster elephant decor, hammered brass urlis, and Pichwai art crafted in Muzaffarnagar, Uttar Pradesh.</p><ul><li><a href="/product?id=white-cement-ganesh-lakshmi-set">Handcrafted White Cement Ganesh &amp; Lakshmi Set</a></li><li><a href="/product?id=white-cement-baby-ganesha-idol">Lotus-Seated White Cement Baby Ganesha</a></li><li><a href="/product?id=raw-white-cement-lakshmi-idol">Matte Raw White Cement Lakshmi Idol</a></li><li><a href="/product?id=white-cement-mother-calf-elephants">White Cement Mother &amp; Baby Elephant Pair</a></li></ul></main><footer><p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="https://youtube.com/@vrindart" rel="noopener noreferrer">YouTube</a> · <a href="https://www.instagram.com/vrindart.in" rel="noopener noreferrer">Instagram</a> · <a href="https://pin.it/1rZ4SrGxt" rel="noopener noreferrer">Pinterest</a></p></footer><!--SSR_ROOT_END--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
