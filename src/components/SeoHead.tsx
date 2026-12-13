@@ -210,8 +210,7 @@ export function SeoHead() {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'Vrindart',
-      alternateName: ['vrindart.in', 'Vrindart Studio'],
-      url: `${origin}/`,
+      url: origin,
       publisher: { '@id': `${origin}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
@@ -239,44 +238,6 @@ export function SeoHead() {
         '@graph': [
           orgSchema,
           websiteSchema,
-          {
-            '@type': 'ItemList',
-            '@id': `${origin}/#sitenav`,
-            name: 'Primary Storefront Navigation',
-            itemListElement: [
-              { '@type': 'SiteNavigationElement', position: 1, name: 'Shop', url: `${origin}/shop` },
-              {
-                '@type': 'SiteNavigationElement',
-                position: 2,
-                name: 'White Cement Idols',
-                url: `${origin}/shop?category=White%20Cement%20Idols`,
-              },
-              {
-                '@type': 'SiteNavigationElement',
-                position: 3,
-                name: 'Cement Decor',
-                url: `${origin}/shop?category=Cement%20Decor`,
-              },
-              {
-                '@type': 'SiteNavigationElement',
-                position: 4,
-                name: 'Sacred Brass',
-                url: `${origin}/shop?category=Sacred%20Brass`,
-              },
-              {
-                '@type': 'SiteNavigationElement',
-                position: 5,
-                name: 'About Vrindart',
-                url: `${origin}/about`,
-              },
-              {
-                '@type': 'SiteNavigationElement',
-                position: 6,
-                name: 'FAQ',
-                url: `${origin}/faq`,
-              },
-            ],
-          },
           {
             '@type': 'ItemList',
             name: 'Vrindart Featured White Cement Idols & Decor',
@@ -574,7 +535,6 @@ export function SeoHead() {
     }
 
     document.title = title;
-    upsertMetaTag('name', 'application-name', 'Vrindart');
     upsertMetaTag('name', 'description', description);
     upsertMetaTag('name', 'robots', robots);
     upsertCanonicalLink(canonical);
