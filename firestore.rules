@@ -64,7 +64,7 @@ service cloud.firestore {
         'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'title', 'subtitle', 'category', 'price', 'stock',
+        'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
         'description', 'dimensions', 'care', 'imageUrl',
         'galleryImages', 'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
       ]) &&
@@ -72,6 +72,11 @@ service cloud.firestore {
       data.subtitle is string && data.subtitle.size() <= 180 &&
       data.category in ['White Cement Idols', 'Cement Decor', 'Sacred Brass', 'Spiritual Art', 'Makrana Stone', 'Ritual Vessels'] &&
       data.price is number && data.price > 0 && data.price <= 50000000 &&
+      (!('originalPrice' in data) || (
+        data.originalPrice is number &&
+        data.originalPrice > data.price &&
+        data.originalPrice <= 50000000
+      )) &&
       data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
       data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
       data.dimensions is string && data.dimensions.size() >= 2 && data.dimensions.size() <= 200 &&
@@ -224,7 +229,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'subtitle', 'category', 'price', 'stock',
+          'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
           'description', 'dimensions', 'care', 'imageUrl',
           'galleryImages', 'artisanOrigin', 'featured', 'updatedAt'
         ]);

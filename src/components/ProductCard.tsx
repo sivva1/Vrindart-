@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Plus, Sparkles, Star } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatINR } from '../lib/format';
+import { formatINR, getProductDiscount } from '../lib/format';
 import type { Product } from '../types';
 
 export function ProductCard({ product }: { product: Product }) {
@@ -17,6 +17,7 @@ export function ProductCard({ product }: { product: Product }) {
   const outOfStock = product.stock <= 0;
   const saved = isSaved(product.id);
   const ratingStats = reviewStatsByProduct[product.id];
+  const discount = getProductDiscount(product);
 
   return (
     <article className="group flex flex-col bg-white border border-black/6 transition-all duration-300 ease-luxury hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(13,38,31,0.28)]">
@@ -61,10 +62,16 @@ export function ProductCard({ product }: { product: Product }) {
           </div>
         )}
 
-        {outOfStock && (
+        {outOfStock ? (
           <div className="absolute top-3 left-3 px-2.5 py-1 bg-[#1C1A17]/90 text-[#FAF7F2] text-[11px] font-medium tracking-wider uppercase">
             Out of Stock
           </div>
+        ) : (
+          discount.hasDiscount && (
+            <div className="absolute top-3 left-3 px-2.5 py-1 bg-[#0D261F] text-[#C5A059] text-[11px] font-semibold tracking-wider uppercase tabular-nums">
+              {discount.discountPercent}% Off
+            </div>
+          )
         )}
 
         <button
@@ -173,9 +180,16 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
 
         <div className="flex items-center justify-between pt-3 border-t border-black/6">
-          <span className="text-[15px] font-semibold text-[#1C1A17] tabular-nums">
-            {formatINR(product.price)}
-          </span>
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-[15px] font-semibold text-[#1C1A17] tabular-nums">
+              {formatINR(product.price)}
+            </span>
+            {discount.hasDiscount && discount.originalPrice !== null && (
+              <span className="text-xs text-[#787269] line-through tabular-nums">
+                {formatINR(discount.originalPrice)}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             disabled={outOfStock}

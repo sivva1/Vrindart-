@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
+import { getProductDiscount } from '../lib/format';
 import type { Product } from '../types';
 
 export interface FaqEntry {
@@ -61,7 +62,7 @@ export const VRINDART_FAQ_ITEMS: FaqEntry[] = [
     category: 'Returns & Payments',
     question: 'What is Vrindart’s damage refund and replacement policy?',
     answer:
-      'Refund or free replacement for transit damage is valid ONLY with a continuous, uncut 360-degree unboxing video filmed clearly from the sealed parcel (showing the shipping label and all 6 sides) emailed within 48 hours of delivery to vrindart7@gmail.com.',
+      'Refund or free replacement for transit damage is valid ONLY with a continuous, uncut 360-degree unboxing video filmed clearly from the sealed parcel (showing the shipping label and all 6 sides) emailed within 48 hours of delivery to support@vrindart.in.',
   },
   {
     category: 'Returns & Payments',
@@ -188,7 +189,7 @@ export function SeoHead() {
         height: 512,
       },
       image: defaultImageUrl,
-      email: 'vrindart7@gmail.com',
+      email: 'support@vrindart.in',
       priceRange: '₹549 – ₹42,000',
       description:
         'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, cement elephant decor, sacred brass, and Pichwai spiritual art made in Muzaffarnagar, Uttar Pradesh.',
@@ -210,7 +211,8 @@ export function SeoHead() {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'Vrindart',
-      url: origin,
+      alternateName: ['vrindart.in', 'Vrindart Studio'],
+      url: `${origin}/`,
       publisher: { '@id': `${origin}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
@@ -238,6 +240,44 @@ export function SeoHead() {
         '@graph': [
           orgSchema,
           websiteSchema,
+          {
+            '@type': 'ItemList',
+            '@id': `${origin}/#sitenav`,
+            name: 'Primary Storefront Navigation',
+            itemListElement: [
+              { '@type': 'SiteNavigationElement', position: 1, name: 'Shop', url: `${origin}/shop` },
+              {
+                '@type': 'SiteNavigationElement',
+                position: 2,
+                name: 'White Cement Idols',
+                url: `${origin}/shop?category=White%20Cement%20Idols`,
+              },
+              {
+                '@type': 'SiteNavigationElement',
+                position: 3,
+                name: 'Cement Decor',
+                url: `${origin}/shop?category=Cement%20Decor`,
+              },
+              {
+                '@type': 'SiteNavigationElement',
+                position: 4,
+                name: 'Sacred Brass',
+                url: `${origin}/shop?category=Sacred%20Brass`,
+              },
+              {
+                '@type': 'SiteNavigationElement',
+                position: 5,
+                name: 'About Vrindart',
+                url: `${origin}/about`,
+              },
+              {
+                '@type': 'SiteNavigationElement',
+                position: 6,
+                name: 'FAQ',
+                url: `${origin}/faq`,
+              },
+            ],
+          },
           {
             '@type': 'ItemList',
             name: 'Vrindart Featured White Cement Idols & Decor',
@@ -354,6 +394,7 @@ export function SeoHead() {
         const ratingStats = reviewStatsByProduct[product.id];
         const productReviews = reviews.filter((r) => r.productId === product.id).slice(0, 5);
 
+        const discount = getProductDiscount(product);
         const productSchema: Record<string, unknown> = {
           '@type': 'Product',
           '@id': `${canonical}#product`,
@@ -376,6 +417,16 @@ export function SeoHead() {
             url: canonical,
             priceCurrency: 'INR',
             price: String(product.price),
+            ...(discount.hasDiscount && discount.originalPrice !== null
+              ? {
+                  priceSpecification: {
+                    '@type': 'UnitPriceSpecification',
+                    priceType: 'https://schema.org/StrikethroughPrice',
+                    price: String(discount.originalPrice),
+                    priceCurrency: 'INR',
+                  },
+                }
+              : {}),
             availability:
               product.stock > 0
                 ? 'https://schema.org/InStock'
@@ -535,6 +586,7 @@ export function SeoHead() {
     }
 
     document.title = title;
+    upsertMetaTag('name', 'application-name', 'Vrindart');
     upsertMetaTag('name', 'description', description);
     upsertMetaTag('name', 'robots', robots);
     upsertCanonicalLink(canonical);

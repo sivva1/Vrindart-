@@ -12,6 +12,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -114,6 +115,7 @@ export interface ProductInput {
   subtitle: string;
   category: ProductCategory;
   price: number;
+  originalPrice?: number;
   stock: number;
   description: string;
   dimensions: string;
@@ -151,6 +153,8 @@ interface StoreContextValue {
   cart: CartItem[];
   cartCount: number;
   cartSubtotal: number;
+  cartOriginalSubtotal: number;
+  cartSavings: number;
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
   searchOpen: boolean;
@@ -174,6 +178,7 @@ interface StoreContextValue {
   createProduct: (input: ProductInput) => Promise<void>;
   updateProduct: (productId: string, input: ProductInput) => Promise<void>;
   toggleProductStock: (product: Product, nextStock: number) => Promise<void>;
+  applyBulkDiscount: (discountPercent: number, category?: ProductCategory | 'All') => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   updateOrderStatus: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
   submitVerifiedReview: (input: ReviewSubmissionInput) => Promise<void>;
@@ -440,11 +445,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     user && user.emailVerified && isAuthorizedAdminEmail(user.email)
   );
 
-  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.qty, 0), [cart]);
+  // Keep cart line-item prices & discounts always synchronized with the live Firestore catalog
+  const liveCart = useMemo<CartItem[]>(() => {
+    if (products.length === 0) return cart;
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return cart.map((item) => {
+      const live = byId.get(item.productId);
+      if (!live) return item;
+      const validMrp =
+        typeof live.originalPrice === 'number' && live.originalPrice > live.price
+          ? live.originalPrice
+          : undefined;
+      return {
+        ...item,
+        title: live.title,
+        price: live.price,
+        originalPrice: validMrp,
+        imageUrl: live.imageUrl || item.imageUrl,
+      };
+    });
+  }, [cart, products]);
+
+  const cartCount = useMemo(() => liveCart.reduce((sum, item) => sum + item.qty, 0), [liveCart]);
   const cartSubtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.price * item.qty, 0),
-    [cart]
+    () => liveCart.reduce((sum, item) => sum + item.price * item.qty, 0),
+    [liveCart]
   );
+  const cartOriginalSubtotal = useMemo(
+    () =>
+      liveCart.reduce((sum, item) => {
+        const unitMrp =
+          typeof item.originalPrice === 'number' && item.originalPrice > item.price
+            ? item.originalPrice
+            : item.price;
+        return sum + unitMrp * item.qty;
+      }, 0),
+    [liveCart]
+  );
+  const cartSavings = Math.max(0, cartOriginalSubtotal - cartSubtotal);
 
   const addToCart = useCallback(
     (product: Product, qty = 1, openDrawer = true) => {
@@ -452,12 +490,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         showToast('This edition is currently out of stock.', 'error');
         return;
       }
+      const validMrp =
+        typeof product.originalPrice === 'number' && product.originalPrice > product.price
+          ? product.originalPrice
+          : undefined;
       setCart((prev) => {
         const existing = prev.find((item) => item.productId === product.id);
         if (existing) {
           const nextQty = Math.min(product.stock, existing.qty + qty);
           return prev.map((item) =>
-            item.productId === product.id ? { ...item, qty: nextQty } : item
+            item.productId === product.id
+              ? { ...item, qty: nextQty, price: product.price, originalPrice: validMrp }
+              : item
           );
         }
         return [
@@ -468,6 +512,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             category: product.category,
             artisanOrigin: product.artisanOrigin,
             price: product.price,
+            ...(validMrp ? { originalPrice: validMrp } : {}),
             imageUrl: product.imageUrl,
             qty: Math.min(product.stock, Math.max(1, qty)),
           },
@@ -631,11 +676,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...cleanedGallery.filter((url) => url !== safePrimary),
     ].slice(0, 8);
 
+    const safePrice = Math.max(1, Math.min(50000000, Math.round(Number(input.price))));
+    const rawOriginal = Number(input.originalPrice);
+    const hasValidDiscount =
+      Number.isFinite(rawOriginal) && rawOriginal > safePrice && rawOriginal <= 50000000;
+
     return {
       title: input.title.trim().slice(0, 140),
       subtitle: input.subtitle.trim().slice(0, 180),
       category: input.category,
-      price: Math.max(1, Math.min(50000000, Math.round(Number(input.price)))),
+      price: safePrice,
+      originalPrice: hasValidDiscount ? Math.round(rawOriginal) : undefined,
       stock: Math.max(0, Math.min(100000, Math.round(Number(input.stock)))),
       description: input.description.trim().slice(0, 2000),
       dimensions: input.dimensions.trim().slice(0, 200),
@@ -687,16 +738,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const createProduct = useCallback(
     async (input: ProductInput) => {
       if (!isAdmin) throw new Error('Admin authorization required.');
-      const clean = sanitizeProductPayload(input);
-      const id = slugifyProductId(clean.title);
+      const { originalPrice, ...base } = sanitizeProductPayload(input);
+      const id = slugifyProductId(base.title);
       const path = `products/${id}`;
       try {
         await setDoc(doc(db, 'products', id), {
-          ...clean,
+          ...base,
+          ...(originalPrice !== undefined ? { originalPrice } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        showToast(`Created "${clean.title}".`, 'success');
+        showToast(`Created "${base.title}".`, 'success');
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
@@ -707,19 +759,85 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const updateProduct = useCallback(
     async (productId: string, input: ProductInput) => {
       if (!isAdmin) throw new Error('Admin authorization required.');
-      const clean = sanitizeProductPayload(input);
+      const { originalPrice, ...base } = sanitizeProductPayload(input);
       const path = `products/${productId}`;
       try {
         await updateDoc(doc(db, 'products', productId), {
-          ...clean,
+          ...base,
+          originalPrice: originalPrice !== undefined ? originalPrice : deleteField(),
           updatedAt: serverTimestamp(),
         });
-        showToast(`Updated "${clean.title}".`, 'success');
+        showToast(`Updated "${base.title}".`, 'success');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
     [isAdmin, showToast]
+  );
+
+  const applyBulkDiscount = useCallback(
+    async (discountPercent: number, category: ProductCategory | 'All' = 'All') => {
+      if (!isAdmin) throw new Error('Admin authorization required.');
+      if (!catalogIsLive) {
+        showToast('Click "Publish Seed Catalog" first to apply live discounts.', 'info');
+        return;
+      }
+      const pct = Math.max(0, Math.min(80, Math.round(Number(discountPercent) || 0)));
+      const targets = firestoreProducts.filter((p) =>
+        category === 'All' ? true : p.category === category
+      );
+      if (targets.length === 0) {
+        showToast('No live products found for the selected category.', 'info');
+        return;
+      }
+      try {
+        const batch = writeBatch(db);
+        let updatedCount = 0;
+        for (const item of targets) {
+          const baseMrp =
+            typeof item.originalPrice === 'number' && item.originalPrice > item.price
+              ? Math.round(item.originalPrice)
+              : Math.round(item.price);
+          const ref = doc(db, 'products', item.id);
+          if (pct === 0) {
+            if (item.originalPrice !== undefined) {
+              batch.update(ref, {
+                price: baseMrp,
+                originalPrice: deleteField(),
+                updatedAt: serverTimestamp(),
+              });
+              updatedCount += 1;
+            }
+          } else {
+            const salePrice = Math.max(1, Math.round(baseMrp * (1 - pct / 100)));
+            if (salePrice < baseMrp) {
+              batch.update(ref, {
+                price: salePrice,
+                originalPrice: baseMrp,
+                updatedAt: serverTimestamp(),
+              });
+              updatedCount += 1;
+            }
+          }
+        }
+        if (updatedCount === 0) {
+          showToast('All matching products are already at the selected pricing.', 'info');
+          return;
+        }
+        await batch.commit();
+        showToast(
+          pct === 0
+            ? `Cleared discounts on ${updatedCount} ${updatedCount === 1 ? 'piece' : 'pieces'}.`
+            : `Applied ${pct}% discount across ${updatedCount} ${
+                updatedCount === 1 ? 'piece' : 'pieces'
+              }.`,
+          'success'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'products');
+      }
+    },
+    [catalogIsLive, firestoreProducts, isAdmin, showToast]
   );
 
   const toggleProductStock = useCallback(
@@ -869,9 +987,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     catalogIsLive,
     reviews,
     reviewStatsByProduct,
-    cart,
+    cart: liveCart,
     cartCount,
     cartSubtotal,
+    cartOriginalSubtotal,
+    cartSavings,
     drawerOpen,
     setDrawerOpen,
     searchOpen,
@@ -895,6 +1015,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     createProduct,
     updateProduct,
     toggleProductStock,
+    applyBulkDiscount,
     deleteProduct,
     updateOrderStatus,
     submitVerifiedReview,

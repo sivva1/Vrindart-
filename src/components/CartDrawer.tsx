@@ -1,6 +1,6 @@
 import { Minus, Plus, ShoppingBag, Trash2, X, ArrowRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatINR } from '../lib/format';
+import { formatINR, getProductDiscount } from '../lib/format';
 
 export function CartDrawer() {
   const {
@@ -8,6 +8,7 @@ export function CartDrawer() {
     products,
     cartCount,
     cartSubtotal,
+    cartSavings,
     drawerOpen,
     setDrawerOpen,
     updateCartQty,
@@ -81,6 +82,7 @@ export function CartDrawer() {
               {cart.map((item) => {
                 const liveProd = products.find((p) => p.id === item.productId);
                 const outOfStock = Boolean(liveProd && liveProd.stock <= 0);
+                const itemDiscount = getProductDiscount(item);
                 return (
                 <li key={item.productId} className="py-5 first:pt-0 flex gap-4">
                   <img
@@ -144,9 +146,16 @@ export function CartDrawer() {
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
-                      <span className="text-sm font-semibold text-[#1C1A17] tabular-nums">
-                        {formatINR(item.price * item.qty)}
-                      </span>
+                      <div className="text-right">
+                        <span className="text-sm font-semibold text-[#1C1A17] tabular-nums">
+                          {formatINR(item.price * item.qty)}
+                        </span>
+                        {itemDiscount.hasDiscount && itemDiscount.originalPrice !== null && (
+                          <span className="block text-[11px] text-[#787269] line-through tabular-nums">
+                            {formatINR(itemDiscount.originalPrice * item.qty)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>
@@ -158,11 +167,19 @@ export function CartDrawer() {
 
         {cart.length > 0 && (
           <div className="px-6 py-5 bg-white border-t border-black/10 space-y-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-[#5C574F]">Subtotal</span>
-              <span className="text-base font-semibold text-[#1C1A17] tabular-nums">
-                {formatINR(cartSubtotal)}
-              </span>
+            <div className="space-y-1.5">
+              {cartSavings > 0 && (
+                <div className="flex items-center justify-between text-xs text-[#0D261F] font-medium">
+                  <span>Discount Savings</span>
+                  <span className="tabular-nums">−{formatINR(cartSavings)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#5C574F]">Subtotal</span>
+                <span className="text-base font-semibold text-[#1C1A17] tabular-nums">
+                  {formatINR(cartSubtotal)}
+                </span>
+              </div>
             </div>
             <button
               type="button"

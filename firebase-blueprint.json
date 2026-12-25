@@ -30,7 +30,11 @@
         },
         "price": {
           "type": "number",
-          "description": "Price in INR."
+          "description": "Selling price in INR (after any active discount)."
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Optional MRP / pre-discount price in INR. When present, must be strictly greater than price."
         },
         "stock": {
           "type": "number",

@@ -14,7 +14,7 @@ import {
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatINR } from '../lib/format';
+import { formatINR, getProductDiscount } from '../lib/format';
 import { getRazorpayConstructor, loadRazorpayScript } from '../lib/razorpay';
 import {
   lookupIndianPincode,
@@ -66,6 +66,8 @@ export function CartCheckoutPage() {
     cart,
     products,
     cartSubtotal,
+    cartOriginalSubtotal,
+    cartSavings,
     updateCartQty,
     removeFromCart,
     clearCart,
@@ -549,7 +551,7 @@ export function CartCheckoutPage() {
               <span>Print Receipt</span>
             </button>
             <a
-              href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
+              href={`mailto:support@vrindart.in?subject=${encodeURIComponent(
                 `Vrindart Order #${confirmedOrder.id.slice(-8).toUpperCase()}`
               )}`}
               className="inline-flex items-center gap-2 px-5 py-3 border border-black/15 text-sm font-medium text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
@@ -838,6 +840,7 @@ export function CartCheckoutPage() {
               {cart.map((item) => {
                 const liveProd = products.find((p) => p.id === item.productId);
                 const itemOutOfStock = Boolean(liveProd && liveProd.stock <= 0);
+                const itemDiscount = getProductDiscount(item);
                 return (
                 <li key={item.productId} className="py-4 first:pt-0 flex gap-4">
                   <img
@@ -886,9 +889,16 @@ export function CartCheckoutPage() {
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
-                      <span className="text-sm font-semibold text-[#1C1A17] tabular-nums">
-                        {formatINR(item.price * item.qty)}
-                      </span>
+                      <div className="text-right">
+                        <span className="text-sm font-semibold text-[#1C1A17] tabular-nums block">
+                          {formatINR(item.price * item.qty)}
+                        </span>
+                        {itemDiscount.hasDiscount && itemDiscount.originalPrice !== null && (
+                          <span className="text-[11px] text-[#787269] line-through tabular-nums block">
+                            {formatINR(itemDiscount.originalPrice * item.qty)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>
@@ -897,6 +907,20 @@ export function CartCheckoutPage() {
             </ul>
 
             <div className="pt-4 border-t border-black/8 space-y-2.5 text-sm">
+              {cartSavings > 0 && (
+                <>
+                  <div className="flex justify-between text-[#5C574F]">
+                    <span>MRP Subtotal</span>
+                    <span className="tabular-nums line-through">
+                      {formatINR(cartOriginalSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#0D261F] font-medium">
+                    <span>Discount Savings</span>
+                    <span className="tabular-nums">−{formatINR(cartSavings)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between text-[#5C574F]">
                 <span>Product Subtotal</span>
                 <span className="tabular-nums">{formatINR(cartSubtotal)}</span>

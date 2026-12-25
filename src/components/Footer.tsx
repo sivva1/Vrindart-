@@ -117,10 +117,10 @@ export function Footer() {
               <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (251001)</p>
               <p>
                 <a
-                  href="mailto:vrindart7@gmail.com"
+                  href="mailto:support@vrindart.in"
                   className="hover:text-white underline underline-offset-4 decoration-[#C5A059]/60 transition-colors"
                 >
-                  vrindart7@gmail.com
+                  support@vrindart.in
                 </a>
               </p>
               <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#D5CFC4]">
