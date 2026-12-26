@@ -10,24 +10,13 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
-  Tag,
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  writeBatch,
-} from 'firebase/firestore';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatINR, formatTimestamp, getProductDiscount, sanitizeImageUrl } from '../lib/format';
+import { formatINR, formatTimestamp, sanitizeImageUrl } from '../lib/format';
 import { IndiaPostLogo } from '../components/DeliveryBadges';
 import {
   getShippingMethodLabel,
@@ -45,7 +34,6 @@ const EMPTY_FORM: ProductInput = {
   subtitle: 'Hand-cast pure white cement edition',
   category: 'White Cement Idols',
   price: 699,
-  originalPrice: undefined,
   stock: 15,
   description: '',
   dimensions: '8.5 cm height × 6 cm width · Packed in 10 × 8 × 6 cm box',
@@ -79,7 +67,6 @@ export function AdminPage() {
     seedCatalogToFirestore,
     createProduct,
     updateProduct,
-    applyBulkDiscount,
     toggleProductStock,
     deleteProduct,
     updateOrderStatus,
@@ -102,16 +89,6 @@ export function AdminPage() {
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
-
-  const [bulkCategory, setBulkCategory] = useState<ProductCategory | 'All'>('All');
-  const [bulkPercent, setBulkPercent] = useState<number>(15);
-  const [bulkApplying, setBulkApplying] = useState(false);
-  const [discountPercentInput, setDiscountPercentInput] = useState<string>('');
-
-  const [deleteOrderTarget, setDeleteOrderTarget] = useState<OrderRecord | null>(null);
-  const [clearAllOrdersOpen, setClearAllOrdersOpen] = useState(false);
-  const [clearConfirmText, setClearConfirmText] = useState('');
-  const [clearingOrders, setClearingOrders] = useState(false);
 
   useEffect(() => {
     if (!authReady || !isAdmin) {
@@ -217,7 +194,6 @@ export function AdminPage() {
   const openAddModal = () => {
     setEditingProductId(null);
     setForm(EMPTY_FORM);
-    setDiscountPercentInput('');
     setSlideUrlInput('');
     setModalOpen(true);
   };
@@ -232,13 +208,11 @@ export function AdminPage() {
       product.galleryImages && product.galleryImages.length > 0
         ? product.galleryImages
         : [product.imageUrl];
-    const discountInfo = getProductDiscount(product);
     setForm({
       title: product.title,
       subtitle: product.subtitle,
       category: product.category,
       price: product.price,
-      originalPrice: discountInfo.hasDiscount ? discountInfo.originalPrice ?? undefined : undefined,
       stock: product.stock,
       description: product.description,
       dimensions: product.dimensions,
@@ -248,47 +222,8 @@ export function AdminPage() {
       artisanOrigin: product.artisanOrigin,
       featured: product.featured,
     });
-    setDiscountPercentInput(discountInfo.hasDiscount ? String(discountInfo.discountPercent) : '');
     setSlideUrlInput('');
     setModalOpen(true);
-  };
-
-  const applyModalDiscountPercent = (rawPct: number) => {
-    const pct = Math.max(0, Math.min(90, Math.round(rawPct)));
-    if (pct === 0) {
-      setDiscountPercentInput('');
-      setForm((f) => ({
-        ...f,
-        price: f.originalPrice && f.originalPrice > f.price ? f.originalPrice : f.price,
-        originalPrice: undefined,
-      }));
-      return;
-    }
-    setDiscountPercentInput(String(pct));
-    setForm((f) => {
-      const baseMrp =
-        typeof f.originalPrice === 'number' && f.originalPrice > f.price
-          ? f.originalPrice
-          : f.price;
-      if (!baseMrp || baseMrp <= 0) return f;
-      const nextPrice = Math.max(1, Math.round(baseMrp * (1 - pct / 100)));
-      return {
-        ...f,
-        originalPrice: nextPrice < baseMrp ? baseMrp : undefined,
-        price: nextPrice,
-      };
-    });
-  };
-
-  const handleBulkDiscountSubmit = async (pct: number) => {
-    setBulkApplying(true);
-    try {
-      await applyBulkDiscount(pct, bulkCategory);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update discounts.', 'error');
-    } finally {
-      setBulkApplying(false);
-    }
   };
 
   const addSlideUrlToForm = (rawUrl: string) => {
@@ -313,49 +248,6 @@ export function AdminPage() {
       };
     });
     setSlideUrlInput('');
-  };
-
-  const handleDeleteSingleOrder = async (orderId: string) => {
-    if (!isAdmin) return;
-    try {
-      await deleteDoc(doc(db, 'orders', orderId));
-      if (invoiceOrder?.id === orderId) setInvoiceOrder(null);
-      showToast('Order deleted permanently.', 'success');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `orders/${orderId}`);
-    }
-  };
-
-  const handleClearAllOrders = async () => {
-    if (!isAdmin) return;
-    setClearingOrders(true);
-    let totalDeleted = 0;
-    try {
-      while (true) {
-        const snap = await getDocs(query(collection(db, 'orders'), limit(400)));
-        if (snap.empty) break;
-        const batch = writeBatch(db);
-        for (const docSnap of snap.docs) {
-          batch.delete(docSnap.ref);
-        }
-        await batch.commit();
-        totalDeleted += snap.size;
-        if (snap.size < 400) break;
-      }
-      setInvoiceOrder(null);
-      setClearAllOrdersOpen(false);
-      setClearConfirmText('');
-      showToast(
-        totalDeleted === 0
-          ? 'No orders left to delete.'
-          : `Deleted ${totalDeleted} ${totalDeleted === 1 ? 'order' : 'orders'} permanently.`,
-        'success'
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, 'orders');
-    } finally {
-      setClearingOrders(false);
-    }
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -523,86 +415,6 @@ export function AdminPage() {
                 </div>
               </div>
 
-              {/* Bulk Festival / Store-Wide Discount Bar */}
-              <div className="px-6 py-4 bg-[#FAF7F2] border-b border-black/8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="flex items-start gap-2.5">
-                  <Tag className="w-4 h-4 text-[#C5A059] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-xs font-semibold text-[#1C1A17] uppercase tracking-[0.12em]">
-                      Bulk Festival Discount
-                    </p>
-                    <p className="text-[11px] text-[#5C574F] mt-0.5">
-                      Apply a store-wide or category offer in one click. Existing MRP is preserved so clearing restores full price.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={bulkCategory}
-                    onChange={(e) => setBulkCategory(e.target.value as ProductCategory | 'All')}
-                    aria-label="Bulk discount category"
-                    className="px-3 py-1.5 bg-white border border-black/14 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
-                  >
-                    <option value="All">All Categories</option>
-                    {PRODUCT_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="inline-flex items-center bg-white border border-black/14">
-                    <input
-                      type="number"
-                      min={1}
-                      max={80}
-                      value={bulkPercent}
-                      onChange={(e) =>
-                        setBulkPercent(Math.max(1, Math.min(80, Number(e.target.value) || 0)))
-                      }
-                      aria-label="Bulk discount percentage"
-                      className="w-14 px-2 py-1.5 text-xs text-right tabular-nums focus:outline-none"
-                    />
-                    <span className="pr-2 text-xs text-[#6B655C]">%</span>
-                  </div>
-
-                  <div className="hidden sm:inline-flex items-center gap-1">
-                    {[10, 15, 20, 25, 30].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setBulkPercent(preset)}
-                        className={`px-2 py-1.5 text-[11px] font-medium border transition-colors tabular-nums ${
-                          bulkPercent === preset
-                            ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
-                            : 'bg-white text-[#47423B] border-black/12 hover:border-[#0D261F]'
-                        }`}
-                      >
-                        {preset}%
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={bulkApplying || !catalogIsLive}
-                    onClick={() => handleBulkDiscountSubmit(bulkPercent)}
-                    className="px-3.5 py-1.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] disabled:opacity-40 transition-colors whitespace-nowrap"
-                  >
-                    {bulkApplying ? 'Updating...' : 'Apply Sale'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkApplying || !catalogIsLive}
-                    onClick={() => handleBulkDiscountSubmit(0)}
-                    className="px-3 py-1.5 bg-white border border-black/15 text-xs font-medium text-[#47423B] hover:border-[#8C2F2F] hover:text-[#8C2F2F] disabled:opacity-40 transition-colors whitespace-nowrap"
-                  >
-                    Clear Discounts
-                  </button>
-                </div>
-              </div>
-
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -639,24 +451,7 @@ export function AdminPage() {
                           {product.category}
                         </td>
                         <td className="py-3.5 px-4 font-medium tabular-nums whitespace-nowrap">
-                          {(() => {
-                            const disc = getProductDiscount(product);
-                            return (
-                              <div className="flex flex-col">
-                                <span className="text-[#1C1A17]">{formatINR(product.price)}</span>
-                                {disc.hasDiscount && disc.originalPrice !== null && (
-                                  <span className="inline-flex items-center gap-1.5 mt-0.5">
-                                    <span className="text-[11px] text-[#787269] line-through font-normal">
-                                      {formatINR(disc.originalPrice)}
-                                    </span>
-                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 bg-[#0D261F] text-[#C5A059] tracking-wide">
-                                      {disc.discountPercent}% OFF
-                                    </span>
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })()}
+                          {formatINR(product.price)}
                         </td>
                         <td className="py-3.5 px-4 text-xs tabular-nums whitespace-nowrap">
                           {product.stock <= 0 ? (
@@ -745,19 +540,6 @@ export function AdminPage() {
                       </option>
                     ))}
                   </select>
-                  {orders.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClearConfirmText('');
-                        setClearAllOrdersOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#8C2F2F]/40 text-[#8C2F2F] text-xs font-medium hover:bg-[#8C2F2F] hover:text-white transition-colors whitespace-nowrap"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Clear All Orders</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
@@ -839,14 +621,6 @@ export function AdminPage() {
                           >
                             <Printer className="w-3.5 h-3.5 text-[#C5A059]" />
                             <span>Print Bill</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteOrderTarget(order)}
-                            aria-label={`Delete order ${order.id.slice(-8).toUpperCase()}`}
-                            className="p-1.5 border border-black/12 text-[#787269] hover:text-[#8C2F2F] hover:border-[#8C2F2F] transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -1002,7 +776,7 @@ export function AdminPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-[#47423B] mb-1">Category</label>
                 <select
@@ -1020,6 +794,19 @@ export function AdminPage() {
                 </select>
               </div>
               <div>
+                <label className="block text-xs font-medium text-[#47423B] mb-1">
+                  Price (INR ₹)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={form.price}
+                  onChange={(e) => setForm((f) => ({ ...f, price: Number(e.target.value) }))}
+                  className="w-full px-3 py-2 bg-white border border-black/14 text-sm tabular-nums focus:outline-none focus:border-[#0D261F]"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-[#47423B] mb-1">Stock</label>
                 <input
                   type="number"
@@ -1030,165 +817,6 @@ export function AdminPage() {
                   className="w-full px-3 py-2 bg-white border border-black/14 text-sm tabular-nums focus:outline-none focus:border-[#0D261F]"
                 />
               </div>
-            </div>
-
-            {/* Pricing & Discount Two-Way Calculator */}
-            <div className="bg-white border border-black/10 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0D261F] flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[#C5A059]" />
-                  <span>Pricing &amp; Discount</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => applyModalDiscountPercent(0)}
-                    className="px-2 py-1 text-[10px] font-medium border border-black/12 text-[#5C574F] hover:border-[#8C2F2F] hover:text-[#8C2F2F]"
-                  >
-                    Clear
-                  </button>
-                  {[10, 15, 20, 25, 30].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => applyModalDiscountPercent(pct)}
-                      className={`px-2 py-1 text-[10px] font-medium border tabular-nums transition-colors ${
-                        Number(discountPercentInput) === pct
-                          ? 'bg-[#0D261F] text-[#FAF7F2] border-[#0D261F]'
-                          : 'bg-[#FAF7F2] text-[#47423B] border-black/12 hover:border-[#0D261F]'
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-[#47423B] mb-1">
-                    Original Price / MRP (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="Optional"
-                    value={form.originalPrice ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (!raw) {
-                        setDiscountPercentInput('');
-                        setForm((f) => ({ ...f, originalPrice: undefined }));
-                        return;
-                      }
-                      const mrp = Math.max(0, Number(raw));
-                      setForm((f) => {
-                        const pct =
-                          mrp > 0 && f.price > 0 && mrp > f.price
-                            ? Math.round(((mrp - f.price) / mrp) * 100)
-                            : 0;
-                        setDiscountPercentInput(pct > 0 ? String(pct) : '');
-                        return { ...f, originalPrice: mrp || undefined };
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-sm tabular-nums focus:outline-none focus:border-[#0D261F]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-[#47423B] mb-1">
-                    Discount (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={90}
-                    placeholder="0"
-                    value={discountPercentInput}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (!raw) {
-                        applyModalDiscountPercent(0);
-                        return;
-                      }
-                      const pct = Math.max(0, Math.min(90, Math.round(Number(raw) || 0)));
-                      if (pct === 0) {
-                        applyModalDiscountPercent(0);
-                        return;
-                      }
-                      setDiscountPercentInput(String(pct));
-                      setForm((f) => {
-                        const baseMrp =
-                          typeof f.originalPrice === 'number' && f.originalPrice > f.price
-                            ? f.originalPrice
-                            : f.price;
-                        if (!baseMrp) return f;
-                        const nextPrice = Math.max(1, Math.round(baseMrp * (1 - pct / 100)));
-                        return {
-                          ...f,
-                          originalPrice: nextPrice < baseMrp ? baseMrp : undefined,
-                          price: nextPrice,
-                        };
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#FAF7F2] border border-black/14 text-sm tabular-nums focus:outline-none focus:border-[#0D261F]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-[#47423B] mb-1">
-                    Selling Price (INR ₹)
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    value={form.price}
-                    onChange={(e) => {
-                      const selling = Number(e.target.value);
-                      setForm((f) => {
-                        const mrp = typeof f.originalPrice === 'number' ? f.originalPrice : 0;
-                        if (mrp > selling && selling > 0) {
-                          setDiscountPercentInput(String(Math.round(((mrp - selling) / mrp) * 100)));
-                        } else {
-                          setDiscountPercentInput('');
-                        }
-                        return { ...f, price: selling };
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#0D261F]/40 text-sm font-semibold text-[#0D261F] tabular-nums focus:outline-none focus:border-[#0D261F]"
-                  />
-                </div>
-              </div>
-
-              {(() => {
-                const previewDiscount = getProductDiscount(form);
-                if (previewDiscount.hasDiscount && previewDiscount.originalPrice !== null) {
-                  return (
-                    <div className="px-3 py-2 bg-[#F2ECE1] border border-[#C5A059]/40 text-xs text-[#0D261F] flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                      <span>
-                        Customer pays <strong>{formatINR(previewDiscount.salePrice)}</strong>{' '}
-                        <span className="line-through text-[#6B655C]">
-                          {formatINR(previewDiscount.originalPrice)}
-                        </span>
-                      </span>
-                      <span className="font-semibold">
-                        Saves {formatINR(previewDiscount.savingsAmount)} ({previewDiscount.discountPercent}% Off)
-                      </span>
-                    </div>
-                  );
-                }
-                if (typeof form.originalPrice === 'number' && form.originalPrice > 0 && form.originalPrice <= form.price) {
-                  return (
-                    <p className="text-[11px] text-[#8C2F2F]">
-                      MRP must be higher than Selling Price to display a discount (otherwise MRP will be omitted on save).
-                    </p>
-                  );
-                }
-                return (
-                  <p className="text-[11px] text-[#6B655C]">
-                    Selling Price is the final authoritative INR amount charged at Razorpay checkout.
-                  </p>
-                );
-              })()}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1482,101 +1110,6 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* Single Order Delete Confirmation Modal */}
-      {deleteOrderTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
-          <div
-            onClick={() => setDeleteOrderTarget(null)}
-            className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
-          />
-          <div className="relative z-10 max-w-sm w-full bg-[#FAF7F2] border border-black/12 p-6 space-y-4 shadow-2xl">
-            <h3 className="font-serif text-xl font-medium text-[#1C1A17]">
-              Delete Order #{deleteOrderTarget.id.slice(-8).toUpperCase()}?
-            </h3>
-            <p className="text-sm text-[#5C574F]">
-              This permanently removes this order for {deleteOrderTarget.customerName} (
-              {formatINR(deleteOrderTarget.totalAmount)}) from Firestore. This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeleteOrderTarget(null)}
-                className="px-4 py-2 border border-black/15 text-sm text-[#47423B]"
-              >
-                Keep
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = deleteOrderTarget;
-                  setDeleteOrderTarget(null);
-                  await handleDeleteSingleOrder(target.id);
-                }}
-                className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium"
-              >
-                Delete Order
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Clear All Orders Confirmation Modal */}
-      {clearAllOrdersOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
-          <div
-            onClick={() => {
-              if (!clearingOrders) setClearAllOrdersOpen(false);
-            }}
-            className="fixed inset-0 bg-[#0D261F]/55 backdrop-blur-[2px]"
-          />
-          <div className="relative z-10 max-w-md w-full bg-[#FAF7F2] border border-black/15 p-6 space-y-4 shadow-2xl">
-            <h3 className="font-serif text-xl font-medium text-[#1C1A17]">
-              Delete All Previous Orders?
-            </h3>
-            <p className="text-sm text-[#5C574F] leading-relaxed">
-              This will permanently delete <strong>all order records</strong> from your Firestore
-              database (including test and past orders). Your products, customers, and reviews will
-              not be affected. This action cannot be undone.
-            </p>
-            <div>
-              <label
-                htmlFor="confirm-clear-orders"
-                className="block text-xs font-medium text-[#47423B] mb-1.5"
-              >
-                Type <strong className="text-[#8C2F2F]">DELETE</strong> to confirm
-              </label>
-              <input
-                id="confirm-clear-orders"
-                type="text"
-                value={clearConfirmText}
-                onChange={(e) => setClearConfirmText(e.target.value)}
-                placeholder="DELETE"
-                className="w-full px-3 py-2 bg-white border border-black/15 text-sm focus:outline-none focus:border-[#8C2F2F]"
-              />
-            </div>
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={clearingOrders}
-                onClick={() => setClearAllOrdersOpen(false)}
-                className="px-4 py-2 border border-black/15 text-sm text-[#47423B] disabled:opacity-40"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={clearingOrders || clearConfirmText.trim() !== 'DELETE'}
-                onClick={handleClearAllOrders}
-                className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium disabled:opacity-40"
-              >
-                {clearingOrders ? 'Deleting...' : 'Delete All Orders'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Printable Studio Bill / Invoice Modal */}
       {invoiceOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:static print:inset-auto print:p-0 print:block">
@@ -1637,7 +1170,7 @@ export function AdminPage() {
                       Muzaffarnagar, Uttar Pradesh · PIN 251001, India
                     </p>
                     <p className="text-xs text-[#5C574F]">
-                      vrindart.in · support@vrindart.in
+                      vrindart.in · vrindart7@gmail.com
                     </p>
                   </div>
                 </div>

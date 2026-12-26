@@ -167,10 +167,10 @@ export function AboutPage() {
                 <dt className="text-xs uppercase tracking-wider text-[#6B655C]">Direct Patron Support</dt>
                 <dd>
                   <a
-                    href="mailto:support@vrindart.in"
+                    href="mailto:vrindart7@gmail.com"
                     className="font-medium text-[#0D261F] underline underline-offset-4 decoration-[#C5A059]"
                   >
-                    support@vrindart.in
+                    vrindart7@gmail.com
                   </a>
                 </dd>
               </div>

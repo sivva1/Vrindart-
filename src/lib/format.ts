@@ -9,43 +9,6 @@ export function formatINR(amount: number): string {
   return inrFormatter.format(Math.round(amount));
 }
 
-export interface ProductDiscountInfo {
-  hasDiscount: boolean;
-  salePrice: number;
-  originalPrice: number | null;
-  savingsAmount: number;
-  discountPercent: number;
-}
-
-export function getProductDiscount(item: {
-  price: number;
-  originalPrice?: number;
-}): ProductDiscountInfo {
-  const salePrice = Math.max(0, Math.round(Number(item.price) || 0));
-  const mrp =
-    typeof item.originalPrice === 'number' && Number.isFinite(item.originalPrice)
-      ? Math.round(item.originalPrice)
-      : 0;
-  if (mrp > salePrice && salePrice > 0) {
-    const savingsAmount = mrp - salePrice;
-    const discountPercent = Math.max(1, Math.min(99, Math.round((savingsAmount / mrp) * 100)));
-    return {
-      hasDiscount: true,
-      salePrice,
-      originalPrice: mrp,
-      savingsAmount,
-      discountPercent,
-    };
-  }
-  return {
-    hasDiscount: false,
-    salePrice,
-    originalPrice: null,
-    savingsAmount: 0,
-    discountPercent: 0,
-  };
-}
-
 export function sanitizeImageUrl(url: string): string {
   const trimmed = (url || '').trim();
   if (!trimmed) return '';

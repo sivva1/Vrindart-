@@ -86,11 +86,11 @@ export function FaqPage() {
               Write to our Muzaffarnagar workshop anytime for custom bulk gifting or order tracking.
             </p>
             <a
-              href="mailto:support@vrindart.in"
+              href="mailto:vrindart7@gmail.com"
               className="inline-flex items-center gap-1.5 font-semibold text-[#0D261F] underline underline-offset-4 decoration-[#C5A059]"
             >
               <Mail className="w-3.5 h-3.5 text-[#C5A059]" />
-              <span>support@vrindart.in</span>
+              <span>vrindart7@gmail.com</span>
             </a>
           </div>
         </aside>

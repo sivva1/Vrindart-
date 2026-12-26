@@ -432,8 +432,8 @@ export function Navbar() {
                 <li>Show the printed shipping label and all 6 sides of the box clearly.</li>
                 <li>
                   Email the uncut video within 48 hours of delivery to{' '}
-                  <a href="mailto:support@vrindart.in" className="text-[#0D261F] underline">
-                    support@vrindart.in
+                  <a href="mailto:vrindart7@gmail.com" className="text-[#0D261F] underline">
+                    vrindart7@gmail.com
                   </a>
                   .
                 </li>

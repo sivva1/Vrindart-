@@ -3,10 +3,9 @@ import { Heart, Search, SlidersHorizontal } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { IndiaPostLogo, UnboxingVideoNotice } from '../components/DeliveryBadges';
-import { getProductDiscount } from '../lib/format';
 import { PRODUCT_CATEGORIES } from '../types';
 
-type SortOption = 'featured' | 'discount-desc' | 'price-asc' | 'price-desc';
+type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
 export function ShopPage({
   initialCategory,
@@ -20,7 +19,6 @@ export function ShopPage({
   const [searchQuery, setSearchQuery] = useState(initialQuery || '');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [onOfferOnly, setOnOfferOnly] = useState(false);
 
   useEffect(() => {
     setSelectedCategory(initialCategory || 'All');
@@ -42,21 +40,15 @@ export function ShopPage({
           ? savedIds.includes(item.id)
           : item.category === selectedCategory;
       const matchesStock = !inStockOnly || item.stock > 0;
-      const matchesOffer = !onOfferOnly || getProductDiscount(item).hasDiscount;
       const matchesQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
         item.subtitle.toLowerCase().includes(q) ||
         item.artisanOrigin.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q);
-      return matchesCategory && matchesStock && matchesOffer && matchesQuery;
+      return matchesCategory && matchesStock && matchesQuery;
     });
 
-    if (sortBy === 'discount-desc') {
-      return [...list].sort(
-        (a, b) => getProductDiscount(b).discountPercent - getProductDiscount(a).discountPercent
-      );
-    }
     if (sortBy === 'price-asc') {
       return [...list].sort((a, b) => a.price - b.price);
     }
@@ -64,7 +56,7 @@ export function ShopPage({
       return [...list].sort((a, b) => b.price - a.price);
     }
     return [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
-  }, [products, searchQuery, selectedCategory, sortBy, savedIds, inStockOnly, onOfferOnly]);
+  }, [products, searchQuery, selectedCategory, sortBy, savedIds, inStockOnly]);
 
   const categories = ['All', ...PRODUCT_CATEGORIES];
 
@@ -142,16 +134,6 @@ export function ShopPage({
             <span>Ready to Ship</span>
           </label>
 
-          <label className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-black/12 text-xs text-[#47423B] cursor-pointer select-none whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={onOfferOnly}
-              onChange={(e) => setOnOfferOnly(e.target.checked)}
-              className="accent-[#0D261F]"
-            />
-            <span>On Offer</span>
-          </label>
-
           <div className="relative flex-1 sm:w-56">
             <Search className="w-4 h-4 text-[#787269] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -173,7 +155,6 @@ export function ShopPage({
               className="bg-transparent text-xs font-medium text-[#1C1A17] focus:outline-none"
             >
               <option value="featured">Curated Order</option>
-              <option value="discount-desc">Discount: High to Low</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
             </select>
@@ -230,7 +211,6 @@ export function ShopPage({
                 setSelectedCategory('All');
                 setSearchQuery('');
                 setInStockOnly(false);
-                setOnOfferOnly(false);
               }}
               className="px-6 py-3 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] transition-colors"
             >

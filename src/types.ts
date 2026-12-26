@@ -21,7 +21,6 @@ export interface Product {
   subtitle: string;
   category: ProductCategory;
   price: number;
-  originalPrice?: number;
   stock: number;
   description: string;
   dimensions: string;
@@ -41,7 +40,6 @@ export interface CartItem {
   category: ProductCategory;
   artisanOrigin: string;
   price: number;
-  originalPrice?: number;
   imageUrl: string;
   qty: number;
 }

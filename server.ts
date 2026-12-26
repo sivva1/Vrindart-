@@ -551,7 +551,7 @@ const SERVER_FAQ_ITEMS = [
   {
     question: 'What is Vrindart’s transit damage refund policy?',
     answer:
-      'Refund or replacement for transit damage is valid only with a continuous, uncut 360-degree unboxing video starting from the sealed parcel emailed within 48 hours to support@vrindart.in.',
+      'Refund or replacement for transit damage is valid only with a continuous, uncut 360-degree unboxing video starting from the sealed parcel emailed within 48 hours to vrindart7@gmail.com.',
   },
   {
     question: 'Are raw unpainted white cement idols available for DIY painting?',
@@ -1310,7 +1310,7 @@ async function createServer(): Promise<void> {
       '## Key Storefront Facts',
       `- Website: ${baseUrl}`,
       '- Workshop: Muzaffarnagar, Uttar Pradesh (PIN 251001), India',
-      '- Contact: support@vrindart.in',
+      '- Contact: vrindart7@gmail.com',
       '- Offline Presence: Over 150+ households served directly in local markets before launching vrindart.in',
       '- Delivery: ₹80 India Post Delivery (collect from nearest Post Office if undelivered) or ₹120 Other Courier Delivery across India; cushioned twin-divider box packing',
       '- Refund Policy: Transit damage refund or replacement valid only with continuous 360° unboxing video',
@@ -1363,7 +1363,7 @@ async function createServer(): Promise<void> {
         height: 512,
       },
       image: `${baseUrl}/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg`,
-      email: 'support@vrindart.in',
+      email: 'vrindart7@gmail.com',
       priceRange: '₹549 – ₹42,000',
       description:
         'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, elephant decor, sacred brass, and spiritual art crafted in Muzaffarnagar, Uttar Pradesh.',
@@ -1386,8 +1386,7 @@ async function createServer(): Promise<void> {
       '@type': 'WebSite',
       '@id': `${baseUrl}/#website`,
       name: 'Vrindart',
-      alternateName: ['vrindart.in', 'Vrindart Studio'],
-      url: `${baseUrl}/`,
+      url: baseUrl,
       publisher: { '@id': `${baseUrl}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
@@ -1410,44 +1409,6 @@ async function createServer(): Promise<void> {
       '@graph': [
         orgSchema,
         websiteSchema,
-        {
-          '@type': 'ItemList',
-          '@id': `${baseUrl}/#sitenav`,
-          name: 'Primary Storefront Navigation',
-          itemListElement: [
-            { '@type': 'SiteNavigationElement', position: 1, name: 'Shop', url: `${baseUrl}/shop` },
-            {
-              '@type': 'SiteNavigationElement',
-              position: 2,
-              name: 'White Cement Idols',
-              url: `${baseUrl}/shop?category=White%20Cement%20Idols`,
-            },
-            {
-              '@type': 'SiteNavigationElement',
-              position: 3,
-              name: 'Cement Decor',
-              url: `${baseUrl}/shop?category=Cement%20Decor`,
-            },
-            {
-              '@type': 'SiteNavigationElement',
-              position: 4,
-              name: 'Sacred Brass',
-              url: `${baseUrl}/shop?category=Sacred%20Brass`,
-            },
-            {
-              '@type': 'SiteNavigationElement',
-              position: 5,
-              name: 'About Vrindart',
-              url: `${baseUrl}/about`,
-            },
-            {
-              '@type': 'SiteNavigationElement',
-              position: 6,
-              name: 'FAQ',
-              url: `${baseUrl}/faq`,
-            },
-          ],
-        },
         {
           '@type': 'ItemList',
           name: 'Vrindart Featured White Cement Idols & Decor',
@@ -1473,19 +1434,15 @@ async function createServer(): Promise<void> {
       <header>
         <nav aria-label="Primary navigation">
           <a href="/">Vrindart</a> ·
-          <a href="/shop">Shop</a> ·
-          <a href="/shop?category=White%20Cement%20Idols">White Cement Idols</a> ·
-          <a href="/shop?category=Cement%20Decor">Cement Decor</a> ·
-          <a href="/shop?category=Sacred%20Brass">Sacred Brass</a> ·
-          <a href="/shop?category=Spiritual%20Art">Spiritual Art</a> ·
-          <a href="/about">About Vrindart</a> ·
+          <a href="/shop">Collection</a> ·
+          <a href="/about">About</a> ·
           <a href="/faq">FAQ</a>
         </nav>
       </header>
     `;
     const footerHtml = `
       <footer>
-        <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:support@vrindart.in">support@vrindart.in</a></p>
+        <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:vrindart7@gmail.com">vrindart7@gmail.com</a></p>
         <p>Official Channels: <a href="https://youtube.com/@vrindart" rel="noopener noreferrer">YouTube</a> · <a href="https://www.instagram.com/vrindart.in" rel="noopener noreferrer">Instagram</a> · <a href="https://pin.it/1rZ4SrGxt" rel="noopener noreferrer">Pinterest</a></p>
         <p>Pan-India Shipping: India Post ₹80 (collect from nearest Post Office if undelivered) · Other Courier ₹120 · Damage refund valid only with uncut 360° unboxing video.</p>
       </footer>
@@ -1498,16 +1455,6 @@ async function createServer(): Promise<void> {
         <main>
           <h1>Sacred Form, Shaped in White Cement — Vrindart Studio</h1>
           <p>Hand-cast pure white cement idols, raw matte sculptures, and gold-accented elephant decor crafted in Muzaffarnagar, Uttar Pradesh in small studio batches and trusted in 150+ offline homes.</p>
-          <section>
-            <h2>Shop By Category</h2>
-            <ul>
-              <li><a href="/shop">All Handcrafted Editions</a></li>
-              <li><a href="/shop?category=White%20Cement%20Idols">White Cement Idols</a></li>
-              <li><a href="/shop?category=Cement%20Decor">Cement Decor</a></li>
-              <li><a href="/shop?category=Sacred%20Brass">Sacred Brass</a></li>
-              <li><a href="/shop?category=Spiritual%20Art">Spiritual Art</a></li>
-            </ul>
-          </section>
           <section>
             <h2>Featured Handcrafted Editions</h2>
             <ul>
@@ -1801,7 +1748,7 @@ async function createServer(): Promise<void> {
 
     if (bodyHtml) {
       html = html.replace(
-        /<div\s+id="root">[\s\S]*?<!--SSR_ROOT_END--><\/div>|<div\s+id="root"><\/div>/i,
+        /<div\s+id="root"><\/div>/i,
         `<div id="root">${navHtml}${bodyHtml}${footerHtml}</div>`
       );
     }

@@ -15,7 +15,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatINR, formatTimestamp, getProductDiscount } from '../lib/format';
+import { formatINR, formatTimestamp } from '../lib/format';
 import { ProductCard } from '../components/ProductCard';
 import { DeliveryEstimator } from '../components/DeliveryEstimator';
 import {
@@ -155,7 +155,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const outOfStock = product.stock <= 0;
   const maxQty = Math.max(1, product.stock);
   const saved = isSaved(product.id);
-  const discount = getProductDiscount(product);
 
   const prevSlide = () => {
     setActiveIndex((prev) => (prev <= 0 ? gallery.length - 1 : prev - 1));
@@ -434,22 +433,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 </a>
               )}
 
-              <div className="mt-6 flex flex-wrap items-baseline justify-between gap-4">
-                <div className="flex flex-wrap items-baseline gap-2.5">
-                  <span className="text-2xl font-semibold text-[#1C1A17] tabular-nums">
-                    {formatINR(product.price)}
-                  </span>
-                  {discount.hasDiscount && discount.originalPrice !== null && (
-                    <>
-                      <span className="text-sm text-[#787269] line-through tabular-nums">
-                        {formatINR(discount.originalPrice)}
-                      </span>
-                      <span className="px-2 py-0.5 bg-[#0D261F] text-[#C5A059] text-[11px] font-semibold tracking-wide uppercase tabular-nums">
-                        Save {formatINR(discount.savingsAmount)} ({discount.discountPercent}% Off)
-                      </span>
-                    </>
-                  )}
-                </div>
+              <div className="mt-6 flex items-baseline justify-between gap-4">
+                <span className="text-2xl font-semibold text-[#1C1A17] tabular-nums">
+                  {formatINR(product.price)}
+                </span>
                 <span
                   className={`text-xs font-medium tabular-nums ${
                     outOfStock ? 'text-[#8C2F2F]' : 'text-[#47423B]'
@@ -600,7 +587,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                       <Package className="w-3.5 h-3.5 text-[#C5A059] shrink-0 mt-0.5" />
                       <span>
                         Damage refund or replacement is <strong>only valid</strong> with an uncut
-                        360° unboxing video from sealed parcel opening sent to support@vrindart.in.
+                        360° unboxing video from sealed parcel opening sent to vrindart7@gmail.com.
                       </span>
                     </p>
                   </div>
