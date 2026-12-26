@@ -7,10 +7,12 @@ import {
   Package,
   Plus,
   Printer,
+  Scale,
   Search,
   ShieldAlert,
   Sparkles,
   Star,
+  Store,
   Tag,
   Trash2,
   X,
@@ -29,6 +31,10 @@ import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp, getProductDiscount, sanitizeImageUrl } from '../lib/format';
 import { IndiaPostLogo } from '../components/DeliveryBadges';
+import {
+  AdminCreatorsTab,
+  AdminMarketplaceComplianceTab,
+} from '../components/AdminMarketplaceTabs';
 import {
   getShippingMethodLabel,
   ORDER_STATUSES,
@@ -73,6 +79,7 @@ export function AdminPage() {
     authReady,
     isAdmin,
     products,
+    allProducts,
     reviews,
     catalogIsLive,
     signInWithGoogle,
@@ -87,7 +94,11 @@ export function AdminPage() {
     showToast,
   } = useStore();
 
-  const [tab, setTab] = useState<'products' | 'orders' | 'reviews'>('products');
+  const [tab, setTab] = useState<'products' | 'orders' | 'reviews' | 'creators' | 'marketplace'>('products');
+  const pendingCreatorProductsCount = useMemo(
+    () => allProducts.filter((p) => !p.isLocalSeed && p.approvalStatus === 'pending').length,
+    [allProducts]
+  );
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
@@ -447,6 +458,41 @@ export function AdminPage() {
               >
                 {reviews.length}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('creators')}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
+                tab === 'creators'
+                  ? 'bg-[#C5A059] text-[#0D261F]'
+                  : 'text-[#D5CFC4] hover:bg-white/8'
+              }`}
+            >
+              <Store className="w-4 h-4" />
+              <span>Creators &amp; KYC</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('marketplace')}
+              className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors ${
+                tab === 'marketplace'
+                  ? 'bg-[#C5A059] text-[#0D261F]'
+                  : 'text-[#D5CFC4] hover:bg-white/8'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <Scale className="w-4 h-4" />
+                <span>Marketplace &amp; Rules</span>
+              </span>
+              {pendingCreatorProductsCount > 0 && (
+                <span
+                  className={`text-xs tabular-nums ${
+                    tab === 'marketplace' ? 'text-[#0D261F]' : 'text-[#FDE68A]'
+                  }`}
+                >
+                  {pendingCreatorProductsCount}
+                </span>
+              )}
             </button>
           </nav>
 
@@ -922,7 +968,7 @@ export function AdminPage() {
                 </div>
               )}
             </div>
-          ) : (
+          ) : tab === 'reviews' ? (
             <div className="bg-white border border-black/8">
               <div className="px-6 py-5 border-b border-black/8 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -1015,6 +1061,10 @@ export function AdminPage() {
                 </div>
               )}
             </div>
+          ) : tab === 'creators' ? (
+            <AdminCreatorsTab />
+          ) : (
+            <AdminMarketplaceComplianceTab />
           )}
         </section>
       </div>

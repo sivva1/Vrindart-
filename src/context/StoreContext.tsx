@@ -38,6 +38,8 @@ import { sanitizeImageUrl, slugifyProductId } from '../lib/format';
 import type {
   AppRoute,
   CartItem,
+  CreatorProfile,
+  MarketplaceSettings,
   OrderRecord,
   OrderStatus,
   Product,
@@ -47,6 +49,14 @@ import type {
   ToastMessage,
   UserProfile,
 } from '../types';
+
+export const DEFAULT_MARKETPLACE_SETTINGS: MarketplaceSettings = {
+  defaultCommissionPercent: 5,
+  joiningFeeINR: 0,
+  listingFeeINR: 0,
+  grievanceOfficerName: 'Vrindart Grievance Desk',
+  grievanceOfficerEmail: 'support@vrindart.in',
+};
 
 const CART_STORAGE_KEY = 'vrindart_bag_v1';
 const SAVED_STORAGE_KEY = 'vrindart_saved_v1';
@@ -81,6 +91,23 @@ function parseLocationRoute(): AppRoute {
   if (path === '/admin' || path === '/admin.html') {
     return { page: 'admin' };
   }
+  if (path === '/sell' || path === '/become-a-creator') {
+    return { page: 'sell' };
+  }
+  if (path === '/creators') {
+    return { page: 'creators' };
+  }
+  if (path.startsWith('/creator/')) {
+    const slug = path.slice('/creator/'.length).replace(/[^a-z0-9-]/g, '');
+    if (slug) return { page: 'creator', slug };
+    return { page: 'creators' };
+  }
+  if (path === '/creator-dashboard' || path === '/seller-dashboard') {
+    return { page: 'creator-dashboard' };
+  }
+  if (path === '/legal' || path === '/policies' || path === '/grievance') {
+    return { page: 'legal', section: params.get('section') || undefined };
+  }
   return { page: 'home' };
 }
 
@@ -107,6 +134,16 @@ function buildRouteUrl(route: AppRoute): string {
       return '/auth';
     case 'admin':
       return '/admin';
+    case 'sell':
+      return '/sell';
+    case 'creators':
+      return '/creators';
+    case 'creator':
+      return `/creator/${encodeURIComponent(route.slug)}`;
+    case 'creator-dashboard':
+      return '/creator-dashboard';
+    case 'legal':
+      return route.section ? `/legal?section=${encodeURIComponent(route.section)}` : '/legal';
   }
 }
 
@@ -146,8 +183,13 @@ interface StoreContextValue {
   userProfile: UserProfile | null;
   userOrders: OrderRecord[];
   products: Product[];
+  allProducts: Product[];
   productsLoading: boolean;
   catalogIsLive: boolean;
+  approvedCreators: CreatorProfile[];
+  myCreatorProfile: CreatorProfile | null;
+  marketplaceSettings: MarketplaceSettings;
+  refreshMarketplaceSettings: () => Promise<void>;
   reviews: ProductReview[];
   reviewStatsByProduct: Record<string, ProductRatingSummary>;
   cart: CartItem[];
@@ -197,6 +239,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [approvedCreators, setApprovedCreators] = useState<CreatorProfile[]>([]);
+  const [myCreatorProfile, setMyCreatorProfile] = useState<CreatorProfile | null>(null);
+  const [marketplaceSettings, setMarketplaceSettings] = useState<MarketplaceSettings>(
+    DEFAULT_MARKETPLACE_SETTINGS
+  );
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -435,10 +482,97 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return stats;
   }, [reviews]);
 
+  // Public approved creators directory (zero PII)
+  useEffect(() => {
+    const creatorsQuery = query(
+      collection(db, 'creators'),
+      where('status', '==', 'approved'),
+      limit(100)
+    );
+    const unsubscribe = onSnapshot(
+      creatorsQuery,
+      (snapshot) => {
+        const list: CreatorProfile[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<CreatorProfile, 'id'>),
+        }));
+        setApprovedCreators(list);
+      },
+      (err) => {
+        console.warn('Approved creators listener skipped:', err.message);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // Current signed-in user's creator profile (pending, approved, or suspended)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setMyCreatorProfile(null);
+      return;
+    }
+    const creatorRef = doc(db, 'creators', user.uid);
+    const unsubscribe = onSnapshot(
+      creatorRef,
+      (snap) => {
+        if (snap.exists()) {
+          setMyCreatorProfile({
+            id: snap.id,
+            ...(snap.data() as Omit<CreatorProfile, 'id'>),
+          });
+        } else {
+          setMyCreatorProfile(null);
+        }
+      },
+      () => {
+        setMyCreatorProfile(null);
+      }
+    );
+    return () => unsubscribe();
+  }, [authReady, user]);
+
+  const refreshMarketplaceSettings = useCallback(async () => {
+    try {
+      const snap = await getDoc(doc(db, 'marketplaceSettings', 'config'));
+      if (snap.exists()) {
+        const data = snap.data() as Partial<MarketplaceSettings>;
+        setMarketplaceSettings({
+          defaultCommissionPercent:
+            typeof data.defaultCommissionPercent === 'number' ? data.defaultCommissionPercent : 5,
+          joiningFeeINR: typeof data.joiningFeeINR === 'number' ? data.joiningFeeINR : 0,
+          listingFeeINR: typeof data.listingFeeINR === 'number' ? data.listingFeeINR : 0,
+          grievanceOfficerName:
+            typeof data.grievanceOfficerName === 'string' && data.grievanceOfficerName.trim()
+              ? data.grievanceOfficerName
+              : DEFAULT_MARKETPLACE_SETTINGS.grievanceOfficerName,
+          grievanceOfficerEmail:
+            typeof data.grievanceOfficerEmail === 'string' && data.grievanceOfficerEmail.trim()
+              ? data.grievanceOfficerEmail
+              : DEFAULT_MARKETPLACE_SETTINGS.grievanceOfficerEmail,
+          updatedAt: data.updatedAt,
+        });
+      }
+    } catch {
+      // Keep safe defaults
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMarketplaceSettings();
+  }, [refreshMarketplaceSettings]);
+
   const catalogIsLive = firestoreProducts.length > 0;
-  const products = useMemo(
+  const allProducts = useMemo(
     () => (catalogIsLive ? firestoreProducts : SEED_PRODUCTS),
     [catalogIsLive, firestoreProducts]
+  );
+  // Public storefront shows approved items + all legacy items without approvalStatus
+  const products = useMemo(
+    () =>
+      allProducts.filter(
+        (p) => !p.approvalStatus || p.approvalStatus === 'approved'
+      ),
+    [allProducts]
   );
 
   const isAdmin = Boolean(
@@ -462,6 +596,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         price: live.price,
         originalPrice: validMrp,
         imageUrl: live.imageUrl || item.imageUrl,
+        ...(live.creatorId ? { creatorId: live.creatorId } : {}),
+        ...(live.creatorStoreSlug ? { creatorStoreSlug: live.creatorStoreSlug } : {}),
+        ...(live.creatorStoreName ? { creatorStoreName: live.creatorStoreName } : {}),
       };
     });
   }, [cart, products]);
@@ -515,6 +652,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...(validMrp ? { originalPrice: validMrp } : {}),
             imageUrl: product.imageUrl,
             qty: Math.min(product.stock, Math.max(1, qty)),
+            ...(product.creatorId ? { creatorId: product.creatorId } : {}),
+            ...(product.creatorStoreSlug ? { creatorStoreSlug: product.creatorStoreSlug } : {}),
+            ...(product.creatorStoreName ? { creatorStoreName: product.creatorStoreName } : {}),
           },
         ];
       });
@@ -983,8 +1123,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     userProfile,
     userOrders,
     products,
+    allProducts,
     productsLoading,
     catalogIsLive,
+    approvedCreators,
+    myCreatorProfile,
+    marketplaceSettings,
+    refreshMarketplaceSettings,
     reviews,
     reviewStatsByProduct,
     cart: liveCart,

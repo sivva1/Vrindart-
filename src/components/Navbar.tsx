@@ -10,6 +10,7 @@ export function Navbar() {
     navigate,
     user,
     isAdmin,
+    myCreatorProfile,
     cartCount,
     setDrawerOpen,
     searchOpen,
@@ -118,6 +119,28 @@ export function Navbar() {
               className={linkClass(route.page === 'shop')}
             >
               Collection
+            </a>
+            <a
+              href="/creators"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: 'creators' });
+              }}
+              className={linkClass(route.page === 'creators' || route.page === 'creator')}
+            >
+              Creators
+            </a>
+            <a
+              href={myCreatorProfile ? '/creator-dashboard' : '/sell'}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate({ page: myCreatorProfile ? 'creator-dashboard' : 'sell' });
+              }}
+              className={linkClass(
+                route.page === 'sell' || route.page === 'creator-dashboard'
+              )}
+            >
+              {myCreatorProfile ? 'Creator Studio' : 'Sell'}
             </a>
             <a
               href="/about"
@@ -255,6 +278,28 @@ export function Navbar() {
                   className="text-left text-base font-medium text-[#1C1A17] py-1.5"
                 >
                   Collection
+                </a>
+                <a
+                  href="/creators"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    navigate({ page: 'creators' });
+                  }}
+                  className="text-left text-base font-medium text-[#1C1A17] py-1.5"
+                >
+                  Discover Creators
+                </a>
+                <a
+                  href={myCreatorProfile ? '/creator-dashboard' : '/sell'}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    navigate({ page: myCreatorProfile ? 'creator-dashboard' : 'sell' });
+                  }}
+                  className="text-left text-base font-medium text-[#0D261F] py-1.5"
+                >
+                  {myCreatorProfile ? 'Creator Studio' : 'Sell on Vrindart'}
                 </a>
                 <a
                   href="/about"

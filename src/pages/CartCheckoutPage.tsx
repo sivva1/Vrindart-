@@ -864,6 +864,9 @@ export function CartCheckoutPage() {
                       </button>
                     </div>
                     <p className="text-xs text-[#6B655C] mt-0.5">{item.artisanOrigin}</p>
+                    <p className="text-[11px] text-[#0D261F] mt-0.5">
+                      Sold by: <span className="font-medium">{item.creatorStoreName || 'Vrindart Studio'}</span>
+                    </p>
                     {itemOutOfStock && (
                       <p className="text-[11px] font-medium text-[#8C2F2F] mt-1">
                         Out of Stock — please remove to continue

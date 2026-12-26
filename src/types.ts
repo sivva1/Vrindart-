@@ -31,6 +31,15 @@ export interface Product {
   artisanOrigin: string;
   featured: boolean;
   isLocalSeed?: boolean;
+  creatorId?: string;
+  creatorStoreSlug?: string;
+  creatorStoreName?: string;
+  approvalStatus?: 'approved' | 'pending' | 'rejected';
+  madeToOrder?: boolean;
+  leadTimeDays?: number;
+  videoUrl?: string;
+  countryOfOrigin?: string;
+  hsnCode?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -44,6 +53,9 @@ export interface CartItem {
   originalPrice?: number;
   imageUrl: string;
   qty: number;
+  creatorId?: string;
+  creatorStoreSlug?: string;
+  creatorStoreName?: string;
 }
 
 export interface UserProfile {
@@ -55,9 +67,133 @@ export interface UserProfile {
   city?: string;
   state?: string;
   pincode?: string;
-  role: 'customer' | 'admin';
+  role: 'customer' | 'admin' | 'creator';
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type CreatorStatus = 'pending' | 'approved' | 'suspended';
+
+export interface CreatorSocialLinks {
+  instagram?: string;
+  youtube?: string;
+  pinterest?: string;
+  website?: string;
+}
+
+export interface CreatorProfile {
+  id: string; // matches ownerUid
+  ownerUid: string;
+  storeName: string;
+  storeSlug: string;
+  tagline: string;
+  bio: string;
+  story?: string;
+  craftSpecialty: string;
+  city: string;
+  state: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  socialLinks?: CreatorSocialLinks;
+  status: CreatorStatus;
+  isHandmadeVerified: boolean;
+  commissionRate?: number; // admin override; falls back to platform default (5%)
+  referralCode: string;
+  referredBy?: string;
+  followersCount: number;
+  ratingAverage?: number;
+  ratingCount?: number;
+  suspensionReason?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type GstRegistrationType = 'unregistered_enrolment' | 'regular_gst' | 'composition_gst';
+
+export interface CreatorKyc {
+  id: string; // matches ownerUid
+  ownerUid: string;
+  legalName: string;
+  email: string;
+  phone: string;
+  businessType: 'individual' | 'sole_proprietorship' | 'partnership' | 'llp' | 'pvt_ltd';
+  panNumber: string;
+  gstType: GstRegistrationType;
+  gstinOrEnrolmentId: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pincode: string;
+  bankAccountHolder: string;
+  bankAccountLast4: string;
+  bankIfsc: string;
+  bankName: string;
+  upiId?: string;
+  complianceAccepted: boolean;
+  complianceAcceptedAt?: unknown;
+  kycStatus: 'pending' | 'verified' | 'rejected';
+  adminNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CustomOrderRequest {
+  id: string;
+  creatorId: string;
+  creatorStoreName: string;
+  buyerUid: string;
+  buyerName: string;
+  buyerEmail: string;
+  title: string;
+  details: string;
+  budgetINR?: number;
+  quantity: number;
+  status: 'new' | 'quoted' | 'accepted' | 'declined' | 'cancelled';
+  quotedPriceINR?: number;
+  creatorReply?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GrievanceTicket {
+  id: string;
+  userId: string;
+  submitterName: string;
+  submitterEmail: string;
+  orderId?: string;
+  category:
+    | 'Order & Delivery'
+    | 'Refund & Return'
+    | 'Creator Conduct'
+    | 'IP / Counterfeit'
+    | 'Privacy / Data (DPDP)'
+    | 'Other';
+  subject: string;
+  message: string;
+  status: 'open' | 'in_review' | 'resolved';
+  adminResponse?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MarketplaceSettings {
+  defaultCommissionPercent: number;
+  joiningFeeINR: number;
+  listingFeeINR: number;
+  grievanceOfficerName: string;
+  grievanceOfficerEmail: string;
+  updatedAt?: unknown;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  targetType: 'creator' | 'product' | 'settings' | 'grievance' | 'order';
+  targetId: string;
+  summary: string;
+  createdAt?: unknown;
 }
 
 export type OrderStatus =
@@ -114,6 +250,8 @@ export interface OrderLineItem {
   qty: number;
   price: number;
   imageUrl?: string;
+  creatorId?: string;
+  creatorStoreName?: string;
 }
 
 export interface OrderRecord {
@@ -171,7 +309,12 @@ export type AppRoute =
   | { page: 'faq' }
   | { page: 'cart' }
   | { page: 'auth' }
-  | { page: 'admin' };
+  | { page: 'admin' }
+  | { page: 'sell' }
+  | { page: 'creators' }
+  | { page: 'creator'; slug: string }
+  | { page: 'creator-dashboard' }
+  | { page: 'legal'; section?: string };
 
 export interface ToastMessage {
   id: string;
