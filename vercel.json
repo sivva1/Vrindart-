@@ -52,11 +52,6 @@
     { "source": "/faq", "destination": "/index.html" },
     { "source": "/cart", "destination": "/index.html" },
     { "source": "/auth", "destination": "/index.html" },
-    { "source": "/admin", "destination": "/index.html" },
-    { "source": "/sell", "destination": "/index.html" },
-    { "source": "/creators", "destination": "/index.html" },
-    { "source": "/creator/(.*)", "destination": "/index.html" },
-    { "source": "/creator-dashboard", "destination": "/index.html" },
-    { "source": "/legal", "destination": "/index.html" }
+    { "source": "/admin", "destination": "/index.html" }
   ]
 }

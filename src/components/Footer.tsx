@@ -164,54 +164,14 @@ export function Footer() {
                   Office.
                 </p>
               </div>
-              <div className="pt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                <a
-                  href="/creators"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate({ page: 'creators' });
-                  }}
-                  className="underline underline-offset-4 decoration-[#C5A059] text-[#FDE68A] hover:text-white transition-colors"
-                >
-                  Discover Creators
-                </a>
-                <a
-                  href="/sell"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate({ page: 'sell' });
-                  }}
-                  className="underline underline-offset-4 decoration-[#C5A059] text-[#FDE68A] hover:text-white transition-colors"
-                >
-                  Sell on Vrindart
-                </a>
-                <a
-                  href="/creator-dashboard"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate({ page: 'creator-dashboard' });
-                  }}
-                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
-                >
-                  Creator Dashboard
-                </a>
-                <a
-                  href="/legal"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate({ page: 'legal' });
-                  }}
-                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
-                >
-                  Policies &amp; Grievance
-                </a>
+              <div className="pt-2 flex flex-wrap items-center gap-5">
                 <a
                   href="/about"
                   onClick={(e) => {
                     e.preventDefault();
                     navigate({ page: 'about' });
                   }}
-                  className="underline underline-offset-4 decoration-[#C5A059]/60 hover:text-white transition-colors"
+                  className="underline underline-offset-4 decoration-[#C5A059] text-[#FDE68A] hover:text-white transition-colors"
                 >
                   About Vrindart
                 </a>

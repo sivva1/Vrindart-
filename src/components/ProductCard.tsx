@@ -177,23 +177,6 @@ export function ProductCard({ product }: { product: Product }) {
               {product.title}
             </a>
           </h3>
-          <p className="mt-1 text-[11px] text-[#6B655C]">
-            By{' '}
-            <a
-              href={`/creator/${encodeURIComponent(product.creatorStoreSlug || 'vrindart-studio')}`}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                navigate({
-                  page: 'creator',
-                  slug: product.creatorStoreSlug || 'vrindart-studio',
-                });
-              }}
-              className="font-medium text-[#0D261F] underline underline-offset-2 decoration-[#C5A059]/60 hover:text-[#8E6F36]"
-            >
-              {product.creatorStoreName || 'Vrindart Studio'}
-            </a>
-          </p>
         </div>
 
         <div className="flex items-center justify-between pt-3 border-t border-black/6">

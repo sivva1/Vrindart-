@@ -1,40 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
-  CheckCircle2,
   Edit3,
   Layers,
   Package,
   Plus,
   Printer,
-  Scale,
   Search,
   ShieldAlert,
   Sparkles,
   Star,
-  Store,
   Tag,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   collection,
+  deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
 import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp, getProductDiscount, sanitizeImageUrl } from '../lib/format';
 import { IndiaPostLogo } from '../components/DeliveryBadges';
-import {
-  AdminCreatorsTab,
-  AdminMarketplaceComplianceTab,
-} from '../components/AdminMarketplaceTabs';
 import {
   getShippingMethodLabel,
   ORDER_STATUSES,
@@ -79,7 +73,6 @@ export function AdminPage() {
     authReady,
     isAdmin,
     products,
-    allProducts,
     reviews,
     catalogIsLive,
     signInWithGoogle,
@@ -94,11 +87,7 @@ export function AdminPage() {
     showToast,
   } = useStore();
 
-  const [tab, setTab] = useState<'products' | 'orders' | 'reviews' | 'creators' | 'marketplace'>('products');
-  const pendingCreatorProductsCount = useMemo(
-    () => allProducts.filter((p) => !p.isLocalSeed && p.approvalStatus === 'pending').length,
-    [allProducts]
-  );
+  const [tab, setTab] = useState<'products' | 'orders' | 'reviews'>('products');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
@@ -119,9 +108,10 @@ export function AdminPage() {
   const [bulkApplying, setBulkApplying] = useState(false);
   const [discountPercentInput, setDiscountPercentInput] = useState<string>('');
 
-  const [orderSection, setOrderSection] = useState<'active' | 'completed'>('active');
-  const [markAllCompletedOpen, setMarkAllCompletedOpen] = useState(false);
-  const [markingAllCompleted, setMarkingAllCompleted] = useState(false);
+  const [deleteOrderTarget, setDeleteOrderTarget] = useState<OrderRecord | null>(null);
+  const [clearAllOrdersOpen, setClearAllOrdersOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState('');
+  const [clearingOrders, setClearingOrders] = useState(false);
 
   useEffect(() => {
     if (!authReady || !isAdmin) {
@@ -152,25 +142,10 @@ export function AdminPage() {
     return () => unsubscribe();
   }, [authReady, isAdmin]);
 
-  const activeOrders = useMemo(
-    () => orders.filter((ord) => ord.orderStatus !== 'Delivered'),
-    [orders]
-  );
-
-  const completedOrders = useMemo(
-    () => orders.filter((ord) => ord.orderStatus === 'Delivered'),
-    [orders]
-  );
-
   const filteredOrders = useMemo(() => {
-    const baseList = orderSection === 'completed' ? completedOrders : activeOrders;
     const term = orderSearch.trim().toLowerCase();
-    return baseList.filter((ord) => {
-      if (
-        orderSection === 'active' &&
-        orderStatusFilter !== 'ALL' &&
-        ord.orderStatus !== orderStatusFilter
-      ) {
+    return orders.filter((ord) => {
+      if (orderStatusFilter !== 'ALL' && ord.orderStatus !== orderStatusFilter) {
         return false;
       }
       if (!term) return true;
@@ -188,7 +163,7 @@ export function AdminPage() {
         .toLowerCase();
       return hay.includes(term);
     });
-  }, [activeOrders, completedOrders, orderSection, orderSearch, orderStatusFilter]);
+  }, [orders, orderSearch, orderStatusFilter]);
 
   const totalRevenue = useMemo(
     () => orders.reduce((sum, ord) => sum + (Number(ord.totalAmount) || 0), 0),
@@ -340,33 +315,46 @@ export function AdminPage() {
     setSlideUrlInput('');
   };
 
-  const handleMarkAllActiveCompleted = async () => {
-    if (!isAdmin || activeOrders.length === 0) return;
-    setMarkingAllCompleted(true);
+  const handleDeleteSingleOrder = async (orderId: string) => {
+    if (!isAdmin) return;
     try {
-      const targets = [...activeOrders];
-      for (let i = 0; i < targets.length; i += 400) {
-        const chunk = targets.slice(i, i + 400);
+      await deleteDoc(doc(db, 'orders', orderId));
+      if (invoiceOrder?.id === orderId) setInvoiceOrder(null);
+      showToast('Order deleted permanently.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `orders/${orderId}`);
+    }
+  };
+
+  const handleClearAllOrders = async () => {
+    if (!isAdmin) return;
+    setClearingOrders(true);
+    let totalDeleted = 0;
+    try {
+      while (true) {
+        const snap = await getDocs(query(collection(db, 'orders'), limit(400)));
+        if (snap.empty) break;
         const batch = writeBatch(db);
-        for (const ord of chunk) {
-          batch.update(doc(db, 'orders', ord.id), {
-            orderStatus: 'Delivered',
-            updatedAt: serverTimestamp(),
-          });
+        for (const docSnap of snap.docs) {
+          batch.delete(docSnap.ref);
         }
         await batch.commit();
+        totalDeleted += snap.size;
+        if (snap.size < 400) break;
       }
-      setMarkAllCompletedOpen(false);
-      setOrderStatusFilter('ALL');
-      setOrderSection('completed');
+      setInvoiceOrder(null);
+      setClearAllOrdersOpen(false);
+      setClearConfirmText('');
       showToast(
-        `Moved ${targets.length} ${targets.length === 1 ? 'order' : 'orders'} to Completed.`,
+        totalDeleted === 0
+          ? 'No orders left to delete.'
+          : `Deleted ${totalDeleted} ${totalDeleted === 1 ? 'order' : 'orders'} permanently.`,
         'success'
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, 'orders');
+      handleFirestoreError(err, OperationType.DELETE, 'orders');
     } finally {
-      setMarkingAllCompleted(false);
+      setClearingOrders(false);
     }
   };
 
@@ -420,23 +408,14 @@ export function AdminPage() {
             <button
               type="button"
               onClick={() => setTab('orders')}
-              className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
                 tab === 'orders'
                   ? 'bg-[#C5A059] text-[#0D261F]'
                   : 'text-[#D5CFC4] hover:bg-white/8'
               }`}
             >
-              <span className="flex items-center gap-3">
-                <Package className="w-4 h-4" />
-                <span>Orders & Fulfillment</span>
-              </span>
-              <span
-                className={`text-xs tabular-nums ${
-                  tab === 'orders' ? 'text-[#0D261F]' : 'text-[#D5CFC4]'
-                }`}
-              >
-                {activeOrders.length}
-              </span>
+              <Package className="w-4 h-4" />
+              <span>Orders & Fulfillment</span>
             </button>
             <button
               type="button"
@@ -458,41 +437,6 @@ export function AdminPage() {
               >
                 {reviews.length}
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('creators')}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === 'creators'
-                  ? 'bg-[#C5A059] text-[#0D261F]'
-                  : 'text-[#D5CFC4] hover:bg-white/8'
-              }`}
-            >
-              <Store className="w-4 h-4" />
-              <span>Creators &amp; KYC</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('marketplace')}
-              className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === 'marketplace'
-                  ? 'bg-[#C5A059] text-[#0D261F]'
-                  : 'text-[#D5CFC4] hover:bg-white/8'
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <Scale className="w-4 h-4" />
-                <span>Marketplace &amp; Rules</span>
-              </span>
-              {pendingCreatorProductsCount > 0 && (
-                <span
-                  className={`text-xs tabular-nums ${
-                    tab === 'marketplace' ? 'text-[#0D261F]' : 'text-[#FDE68A]'
-                  }`}
-                >
-                  {pendingCreatorProductsCount}
-                </span>
-              )}
             </button>
           </nav>
 
@@ -767,12 +711,10 @@ export function AdminPage() {
               <div className="px-6 py-5 border-b border-black/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-serif text-xl font-medium text-[#1C1A17]">
-                    {orderSection === 'active' ? 'Active Orders' : 'Completed Orders Archive'}
+                    Incoming Patron Orders
                   </h2>
                   <p className="text-xs text-[#6B655C] mt-0.5">
-                    {orderSection === 'active'
-                      ? 'Orders in progress. Mark any order Delivered / Completed to archive it safely with full details.'
-                      : 'Permanent record of all completed orders. Every customer detail, payment ID, and bill stays saved.'}
+                    Review verified transactions, update dispatch stage, or print a studio bill.
                   </p>
                 </div>
 
@@ -788,73 +730,35 @@ export function AdminPage() {
                       className="pl-8 pr-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs text-[#1C1A17] w-48 focus:outline-none focus:border-[#0D261F]"
                     />
                   </div>
-                  {orderSection === 'active' && (
-                    <select
-                      value={orderStatusFilter}
-                      onChange={(e) =>
-                        setOrderStatusFilter(e.target.value as 'ALL' | OrderStatus)
-                      }
-                      aria-label="Filter active orders by status"
-                      className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
-                    >
-                      <option value="ALL">All Active</option>
-                      {ORDER_STATUSES.filter((status) => status !== 'Delivered').map((status) => (
-                        <option key={status} value={status}>
-                          {status}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {orderSection === 'active' && activeOrders.length > 0 && (
+                  <select
+                    value={orderStatusFilter}
+                    onChange={(e) =>
+                      setOrderStatusFilter(e.target.value as 'ALL' | OrderStatus)
+                    }
+                    aria-label="Filter orders by status"
+                    className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    {ORDER_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                  {orders.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setMarkAllCompletedOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0D261F]/30 text-[#0D261F] text-xs font-medium hover:bg-[#0D261F] hover:text-[#FAF7F2] transition-colors whitespace-nowrap"
+                      onClick={() => {
+                        setClearConfirmText('');
+                        setClearAllOrdersOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#8C2F2F]/40 text-[#8C2F2F] text-xs font-medium hover:bg-[#8C2F2F] hover:text-white transition-colors whitespace-nowrap"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Move All to Completed</span>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear All Orders</span>
                     </button>
                   )}
                 </div>
-              </div>
-
-              {/* Active / Completed Sub-Tabs */}
-              <div className="px-6 bg-[#FAF7F2] border-b border-black/8 flex items-center gap-6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderSection('active');
-                    setOrderStatusFilter('ALL');
-                  }}
-                  className={`py-3 text-xs font-semibold uppercase tracking-[0.12em] border-b-2 transition-colors flex items-center gap-2 ${
-                    orderSection === 'active'
-                      ? 'border-[#0D261F] text-[#0D261F]'
-                      : 'border-transparent text-[#6B655C] hover:text-[#1C1A17]'
-                  }`}
-                >
-                  <span>Active</span>
-                  <span className="tabular-nums px-1.5 py-0.5 bg-white border border-black/10 text-[10px]">
-                    {activeOrders.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderSection('completed');
-                    setOrderStatusFilter('ALL');
-                  }}
-                  className={`py-3 text-xs font-semibold uppercase tracking-[0.12em] border-b-2 transition-colors flex items-center gap-2 ${
-                    orderSection === 'completed'
-                      ? 'border-[#0D261F] text-[#0D261F]'
-                      : 'border-transparent text-[#6B655C] hover:text-[#1C1A17]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#8E6F36]" />
-                  <span>Completed</span>
-                  <span className="tabular-nums px-1.5 py-0.5 bg-white border border-black/10 text-[10px]">
-                    {completedOrders.length}
-                  </span>
-                </button>
               </div>
 
               {ordersLoading ? (
@@ -868,107 +772,90 @@ export function AdminPage() {
                 </div>
               ) : filteredOrders.length === 0 ? (
                 <div className="p-12 text-center text-sm text-[#5C574F]">
-                  {orderSection === 'active'
-                    ? orderSearch.trim() || orderStatusFilter !== 'ALL'
-                      ? 'No active orders match your current search or filter.'
-                      : 'All orders are completed! Switch to the Completed tab to view their saved records.'
-                    : orderSearch.trim()
-                      ? 'No completed orders match your search.'
-                      : 'No completed orders yet. Mark an active order as Delivered to move it here.'}
+                  No orders match your current search or status filter.
                 </div>
               ) : (
                 <div className="divide-y divide-black/8">
-                  {filteredOrders.map((order) => {
-                    const isCompleted = order.orderStatus === 'Delivered';
-                    return (
-                      <div
-                        key={order.id}
-                        className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B655C]">
-                            <span className="font-semibold text-[#1C1A17] tabular-nums">
-                              #{order.id.slice(-8).toUpperCase()}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatTimestamp(order.createdAt)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{order.razorpayPaymentId}</span>
-                            {isCompleted && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0D261F] text-[#C5A059] text-[10px] font-semibold uppercase tracking-wide">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Completed</span>
-                              </span>
-                            )}
-                          </div>
-                          <p className="font-medium text-sm text-[#1C1A17]">
-                            {order.customerName} ({order.customerPhone})
-                          </p>
-                          <p className="text-xs text-[#5C574F]">
-                            {order.customerEmail} · {order.shippingAddress}, {order.city},{' '}
-                            {order.state} {order.pincode}
-                          </p>
-                          <p className="text-xs text-[#47423B] pt-1 flex flex-wrap items-center gap-1.5">
-                            <span>{order.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}</span>
-                            {(order.shippingMethod || typeof order.shippingCost === 'number') && (
-                              <span className="inline-flex items-center gap-1.5 text-[#0D261F] font-medium">
-                                <span aria-hidden="true">·</span>
-                                {order.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
-                                <span>
-                                  {getShippingMethodLabel(order.shippingMethod)} (
-                                  {formatINR(order.shippingCost ?? 0)})
-                                </span>
-                              </span>
-                            )}
-                          </p>
-                        </div>
-
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2.5 shrink-0">
-                          <span className="text-base font-semibold text-[#1C1A17] tabular-nums">
-                            {formatINR(order.totalAmount)}
+                  {filteredOrders.map((order) => (
+                    <div
+                      key={order.id}
+                      className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B655C]">
+                          <span className="font-semibold text-[#1C1A17] tabular-nums">
+                            #{order.id.slice(-8).toUpperCase()}
                           </span>
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            <select
-                              value={order.orderStatus}
-                              onChange={(e) =>
-                                updateOrderStatus(order.id, e.target.value as OrderStatus)
-                              }
-                              aria-label={`Update status for order ${order.id}`}
-                              className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
-                            >
-                              {ORDER_STATUSES.map((status) => (
-                                <option key={status} value={status}>
-                                  {status === 'Delivered' ? 'Delivered (Completed)' : status}
-                                </option>
-                              ))}
-                            </select>
-                            {!isCompleted && (
-                              <button
-                                type="button"
-                                onClick={() => updateOrderStatus(order.id, 'Delivered')}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0D261F]/25 text-[#0D261F] text-xs font-medium hover:bg-[#F2ECE1] transition-colors whitespace-nowrap"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#8E6F36]" />
-                                <span>Mark Completed</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setInvoiceOrder(order)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors whitespace-nowrap"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-[#C5A059]" />
-                              <span>Print Bill</span>
-                            </button>
-                          </div>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatTimestamp(order.createdAt)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{order.razorpayPaymentId}</span>
+                        </div>
+                        <p className="font-medium text-sm text-[#1C1A17]">
+                          {order.customerName} ({order.customerPhone})
+                        </p>
+                        <p className="text-xs text-[#5C574F]">
+                          {order.customerEmail} · {order.shippingAddress}, {order.city},{' '}
+                          {order.state} {order.pincode}
+                        </p>
+                        <p className="text-xs text-[#47423B] pt-1 flex flex-wrap items-center gap-1.5">
+                          <span>{order.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}</span>
+                          {(order.shippingMethod || typeof order.shippingCost === 'number') && (
+                            <span className="inline-flex items-center gap-1.5 text-[#0D261F] font-medium">
+                              <span aria-hidden="true">·</span>
+                              {order.shippingMethod === 'india_post' && <IndiaPostLogo compact />}
+                              <span>
+                                {getShippingMethodLabel(order.shippingMethod)} (
+                                {formatINR(order.shippingCost ?? 0)})
+                              </span>
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2.5 shrink-0">
+                        <span className="text-base font-semibold text-[#1C1A17] tabular-nums">
+                          {formatINR(order.totalAmount)}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={order.orderStatus}
+                            onChange={(e) =>
+                              updateOrderStatus(order.id, e.target.value as OrderStatus)
+                            }
+                            aria-label={`Update status for order ${order.id}`}
+                            className="px-3 py-1.5 bg-[#FAF7F2] border border-black/15 text-xs font-medium text-[#1C1A17] focus:outline-none focus:border-[#0D261F]"
+                          >
+                            {ORDER_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(order)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] transition-colors whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-[#C5A059]" />
+                            <span>Print Bill</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteOrderTarget(order)}
+                            aria-label={`Delete order ${order.id.slice(-8).toUpperCase()}`}
+                            className="p-1.5 border border-black/12 text-[#787269] hover:text-[#8C2F2F] hover:border-[#8C2F2F] transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
-          ) : tab === 'reviews' ? (
+          ) : (
             <div className="bg-white border border-black/8">
               <div className="px-6 py-5 border-b border-black/8 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -1061,10 +948,6 @@ export function AdminPage() {
                 </div>
               )}
             </div>
-          ) : tab === 'creators' ? (
-            <AdminCreatorsTab />
-          ) : (
-            <AdminMarketplaceComplianceTab />
           )}
         </section>
       </div>
@@ -1599,41 +1482,95 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* Move All Active Orders to Completed Confirmation Modal */}
-      {markAllCompletedOpen && (
+      {/* Single Order Delete Confirmation Modal */}
+      {deleteOrderTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
+          <div
+            onClick={() => setDeleteOrderTarget(null)}
+            className="fixed inset-0 bg-[#0D261F]/50 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 max-w-sm w-full bg-[#FAF7F2] border border-black/12 p-6 space-y-4 shadow-2xl">
+            <h3 className="font-serif text-xl font-medium text-[#1C1A17]">
+              Delete Order #{deleteOrderTarget.id.slice(-8).toUpperCase()}?
+            </h3>
+            <p className="text-sm text-[#5C574F]">
+              This permanently removes this order for {deleteOrderTarget.customerName} (
+              {formatINR(deleteOrderTarget.totalAmount)}) from Firestore. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteOrderTarget(null)}
+                className="px-4 py-2 border border-black/15 text-sm text-[#47423B]"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = deleteOrderTarget;
+                  setDeleteOrderTarget(null);
+                  await handleDeleteSingleOrder(target.id);
+                }}
+                className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium"
+              >
+                Delete Order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Orders Confirmation Modal */}
+      {clearAllOrdersOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
           <div
             onClick={() => {
-              if (!markingAllCompleted) setMarkAllCompletedOpen(false);
+              if (!clearingOrders) setClearAllOrdersOpen(false);
             }}
             className="fixed inset-0 bg-[#0D261F]/55 backdrop-blur-[2px]"
           />
           <div className="relative z-10 max-w-md w-full bg-[#FAF7F2] border border-black/15 p-6 space-y-4 shadow-2xl">
             <h3 className="font-serif text-xl font-medium text-[#1C1A17]">
-              Move All Active Orders to Completed?
+              Delete All Previous Orders?
             </h3>
             <p className="text-sm text-[#5C574F] leading-relaxed">
-              This will mark all <strong>{activeOrders.length} active</strong>{' '}
-              {activeOrders.length === 1 ? 'order' : 'orders'} as <strong>Delivered</strong> and
-              move them to your <strong>Completed</strong> tab. No order details will be deleted—all
-              customer info, payment IDs, and printable bills stay saved safely.
+              This will permanently delete <strong>all order records</strong> from your Firestore
+              database (including test and past orders). Your products, customers, and reviews will
+              not be affected. This action cannot be undone.
             </p>
+            <div>
+              <label
+                htmlFor="confirm-clear-orders"
+                className="block text-xs font-medium text-[#47423B] mb-1.5"
+              >
+                Type <strong className="text-[#8C2F2F]">DELETE</strong> to confirm
+              </label>
+              <input
+                id="confirm-clear-orders"
+                type="text"
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full px-3 py-2 bg-white border border-black/15 text-sm focus:outline-none focus:border-[#8C2F2F]"
+              />
+            </div>
             <div className="flex justify-end gap-3 pt-2">
               <button
                 type="button"
-                disabled={markingAllCompleted}
-                onClick={() => setMarkAllCompletedOpen(false)}
+                disabled={clearingOrders}
+                onClick={() => setClearAllOrdersOpen(false)}
                 className="px-4 py-2 border border-black/15 text-sm text-[#47423B] disabled:opacity-40"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={markingAllCompleted}
-                onClick={handleMarkAllActiveCompleted}
-                className="px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] disabled:opacity-40"
+                disabled={clearingOrders || clearConfirmText.trim() !== 'DELETE'}
+                onClick={handleClearAllOrders}
+                className="px-4 py-2 bg-[#8C2F2F] text-white text-sm font-medium disabled:opacity-40"
               >
-                {markingAllCompleted ? 'Moving...' : 'Move to Completed'}
+                {clearingOrders ? 'Deleting...' : 'Delete All Orders'}
               </button>
             </div>
           </div>

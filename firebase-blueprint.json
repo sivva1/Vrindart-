@@ -388,27 +388,6 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Verified buyer ratings and reviews tied to paid order line items."
-    },
-    "/creators/{creatorId}": {
-      "description": "Public creator storefront profile (ZERO PII; approved stores publicly readable)."
-    },
-    "/creatorKyc/{creatorId}": {
-      "description": "Strictly private creator KYC, PAN/GSTIN/unregistered enrolment, and bank last-4 details (owner & admin ONLY)."
-    },
-    "/creatorFollows/{followId}": {
-      "description": "Buyer follow records keyed by {userId}_{creatorId}."
-    },
-    "/customOrderRequests/{requestId}": {
-      "description": "Buyer custom and made-to-order inquiries routed to a creator (buyer, creator, and admin only)."
-    },
-    "/grievances/{ticketId}": {
-      "description": "Consumer Protection E-Commerce Rules grievance redressal tickets (submitter and admin only)."
-    },
-    "/marketplaceSettings/{settingId}": {
-      "description": "Public platform fee, commission rate, and grievance officer configuration (admin write only)."
-    },
-    "/auditLogs/{logId}": {
-      "description": "Immutable append-only admin moderation and settings audit trail."
     }
   }
 }

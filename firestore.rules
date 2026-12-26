@@ -56,24 +56,6 @@ service cloud.firestore {
         url.matches('^(https?://|/assets/|/src/assets/).+');
     }
 
-    function isValidOptionalUrl(url) {
-      return url is string &&
-        (url.size() == 0 || (url.size() <= 1000 && url.matches('^https?://.+')));
-    }
-
-    function isApprovedCreator() {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/creators/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/creators/$(request.auth.uid)).data.status == 'approved';
-    }
-
-    function isValidSlug(slug) {
-      return slug is string &&
-        slug.size() >= 3 &&
-        slug.size() <= 64 &&
-        slug.matches('^[a-z0-9]+(-[a-z0-9]+)*$');
-    }
-
     // Validation blueprint: Product
     function isValidProduct(data) {
       return data.keys().hasAll([
@@ -84,10 +66,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
         'description', 'dimensions', 'care', 'imageUrl',
-        'galleryImages', 'artisanOrigin', 'featured',
-        'creatorId', 'creatorStoreSlug', 'creatorStoreName', 'approvalStatus',
-        'madeToOrder', 'leadTimeDays', 'videoUrl', 'countryOfOrigin', 'hsnCode',
-        'createdAt', 'updatedAt'
+        'galleryImages', 'artisanOrigin', 'featured', 'createdAt', 'updatedAt'
       ]) &&
       data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
       data.subtitle is string && data.subtitle.size() <= 180 &&
@@ -110,147 +89,6 @@ service cloud.firestore {
       )) &&
       data.artisanOrigin is string && data.artisanOrigin.size() >= 2 && data.artisanOrigin.size() <= 120 &&
       data.featured is bool &&
-      (!('creatorId' in data) || isValidId(data.creatorId)) &&
-      (!('creatorStoreSlug' in data) || isValidSlug(data.creatorStoreSlug)) &&
-      (!('creatorStoreName' in data) || (data.creatorStoreName is string && data.creatorStoreName.size() >= 2 && data.creatorStoreName.size() <= 100)) &&
-      (!('approvalStatus' in data) || data.approvalStatus in ['approved', 'pending', 'rejected']) &&
-      (!('madeToOrder' in data) || data.madeToOrder is bool) &&
-      (!('leadTimeDays' in data) || (data.leadTimeDays is number && data.leadTimeDays >= 1 && data.leadTimeDays <= 90)) &&
-      (!('videoUrl' in data) || isValidOptionalUrl(data.videoUrl)) &&
-      (!('countryOfOrigin' in data) || (data.countryOfOrigin is string && data.countryOfOrigin.size() >= 2 && data.countryOfOrigin.size() <= 80)) &&
-      (!('hsnCode' in data) || (data.hsnCode is string && data.hsnCode.size() <= 16)) &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
-    // Validation blueprint: Public Creator Storefront (ZERO PII)
-    function isValidCreatorProfile(data) {
-      return data.keys().hasAll([
-        'ownerUid', 'storeName', 'storeSlug', 'tagline', 'bio',
-        'craftSpecialty', 'city', 'state', 'status',
-        'isHandmadeVerified', 'referralCode', 'followersCount',
-        'createdAt', 'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'ownerUid', 'storeName', 'storeSlug', 'tagline', 'bio', 'story',
-        'craftSpecialty', 'city', 'state', 'logoUrl', 'bannerUrl', 'socialLinks',
-        'status', 'isHandmadeVerified', 'commissionRate', 'referralCode',
-        'referredBy', 'followersCount', 'ratingAverage', 'ratingCount',
-        'suspensionReason', 'createdAt', 'updatedAt'
-      ]) &&
-      isValidId(data.ownerUid) &&
-      data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80 &&
-      isValidSlug(data.storeSlug) &&
-      data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 140 &&
-      data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 1200 &&
-      (!('story' in data) || (data.story is string && data.story.size() <= 2000)) &&
-      data.craftSpecialty is string && data.craftSpecialty.size() >= 2 && data.craftSpecialty.size() <= 80 &&
-      data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
-      data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
-      (!('logoUrl' in data) || isValidOptionalUrl(data.logoUrl)) &&
-      (!('bannerUrl' in data) || isValidOptionalUrl(data.bannerUrl)) &&
-      (!('socialLinks' in data) || data.socialLinks is map) &&
-      data.status in ['pending', 'approved', 'suspended'] &&
-      data.isHandmadeVerified is bool &&
-      (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 40)) &&
-      data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 &&
-      (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 24)) &&
-      data.followersCount is int && data.followersCount >= 0 &&
-      (!('ratingAverage' in data) || (data.ratingAverage is number && data.ratingAverage >= 0 && data.ratingAverage <= 5)) &&
-      (!('ratingCount' in data) || (data.ratingCount is int && data.ratingCount >= 0)) &&
-      (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
-    // Validation blueprint: Private Creator KYC & Bank Vault (Owner & Admin ONLY)
-    function isValidCreatorKyc(data) {
-      return data.keys().hasAll([
-        'ownerUid', 'legalName', 'email', 'phone', 'businessType',
-        'panNumber', 'gstType', 'gstinOrEnrolmentId',
-        'addressLine', 'city', 'state', 'pincode',
-        'bankAccountHolder', 'bankAccountLast4', 'bankIfsc', 'bankName',
-        'complianceAccepted', 'kycStatus', 'createdAt', 'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'ownerUid', 'legalName', 'email', 'phone', 'businessType',
-        'panNumber', 'gstType', 'gstinOrEnrolmentId',
-        'addressLine', 'city', 'state', 'pincode',
-        'bankAccountHolder', 'bankAccountLast4', 'bankIfsc', 'bankName',
-        'upiId', 'complianceAccepted', 'complianceAcceptedAt',
-        'kycStatus', 'adminNote', 'createdAt', 'updatedAt'
-      ]) &&
-      isValidId(data.ownerUid) &&
-      data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 120 &&
-      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
-      data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30 &&
-      data.businessType in ['individual', 'sole_proprietorship', 'partnership', 'llp', 'pvt_ltd'] &&
-      data.panNumber is string && data.panNumber.matches('^[A-Z]{5}[0-9]{4}[A-Z]$') &&
-      data.gstType in ['unregistered_enrolment', 'regular_gst', 'composition_gst'] &&
-      data.gstinOrEnrolmentId is string && data.gstinOrEnrolmentId.size() >= 3 && data.gstinOrEnrolmentId.size() <= 30 &&
-      data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 300 &&
-      data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
-      data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
-      data.pincode is string && data.pincode.matches('^[0-9]{6}$') &&
-      data.bankAccountHolder is string && data.bankAccountHolder.size() >= 2 && data.bankAccountHolder.size() <= 120 &&
-      data.bankAccountLast4 is string && data.bankAccountLast4.matches('^[0-9]{4}$') &&
-      data.bankIfsc is string && data.bankIfsc.matches('^[A-Z]{4}0[A-Z0-9]{6}$') &&
-      data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100 &&
-      (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100)) &&
-      data.complianceAccepted == true &&
-      data.kycStatus in ['pending', 'verified', 'rejected'] &&
-      (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
-    function isValidCustomOrder(data) {
-      return data.keys().hasAll([
-        'creatorId', 'creatorStoreName', 'buyerUid', 'buyerName', 'buyerEmail',
-        'title', 'details', 'quantity', 'status', 'createdAt', 'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'creatorId', 'creatorStoreName', 'buyerUid', 'buyerName', 'buyerEmail',
-        'title', 'details', 'budgetINR', 'quantity', 'status',
-        'quotedPriceINR', 'creatorReply', 'createdAt', 'updatedAt'
-      ]) &&
-      isValidId(data.creatorId) &&
-      data.creatorStoreName is string && data.creatorStoreName.size() >= 2 && data.creatorStoreName.size() <= 100 &&
-      isValidId(data.buyerUid) &&
-      data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 120 &&
-      data.buyerEmail is string && data.buyerEmail.size() >= 3 && data.buyerEmail.size() <= 160 &&
-      data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
-      data.details is string && data.details.size() >= 10 && data.details.size() <= 1500 &&
-      (!('budgetINR' in data) || (data.budgetINR is number && data.budgetINR >= 1 && data.budgetINR <= 5000000)) &&
-      data.quantity is int && data.quantity >= 1 && data.quantity <= 500 &&
-      data.status in ['new', 'quoted', 'accepted', 'declined', 'cancelled'] &&
-      (!('quotedPriceINR' in data) || (data.quotedPriceINR is number && data.quotedPriceINR >= 1 && data.quotedPriceINR <= 5000000)) &&
-      (!('creatorReply' in data) || (data.creatorReply is string && data.creatorReply.size() <= 1000)) &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
-    function isValidGrievance(data) {
-      return data.keys().hasAll([
-        'userId', 'submitterName', 'submitterEmail', 'category',
-        'subject', 'message', 'status', 'createdAt', 'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'userId', 'submitterName', 'submitterEmail', 'orderId', 'category',
-        'subject', 'message', 'status', 'adminResponse', 'createdAt', 'updatedAt'
-      ]) &&
-      isValidId(data.userId) &&
-      data.submitterName is string && data.submitterName.size() >= 2 && data.submitterName.size() <= 120 &&
-      data.submitterEmail is string && data.submitterEmail.size() >= 3 && data.submitterEmail.size() <= 160 &&
-      (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 120)) &&
-      data.category in [
-        'Order & Delivery', 'Refund & Return', 'Creator Conduct',
-        'IP / Counterfeit', 'Privacy / Data (DPDP)', 'Other'
-      ] &&
-      data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140 &&
-      data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
-      data.status in ['open', 'in_review', 'resolved'] &&
-      (!('adminResponse' in data) || (data.adminResponse is string && data.adminResponse.size() <= 1500)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -271,7 +109,7 @@ service cloud.firestore {
       (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
       (!('state' in data) || (data.state is string && data.state.size() <= 80)) &&
       (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 20)) &&
-      data.role in ['customer', 'admin', 'creator'] &&
+      data.role in ['customer', 'admin'] &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -374,257 +212,29 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Products catalog (existing products without approvalStatus remain publicly readable)
+    // Products catalog
     match /products/{productId} {
       allow get: if isValidId(productId);
       allow list: if true;
 
-      allow create: if isValidId(productId) &&
-        isValidProduct(incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (isApprovedCreator() &&
-            incoming().creatorId == request.auth.uid &&
-            incoming().featured == false &&
-            incoming().approvalStatus == 'pending')
-        );
-
-      allow update: if isValidId(productId) &&
-        isValidProduct(incoming()) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
-              'description', 'dimensions', 'care', 'imageUrl',
-              'galleryImages', 'artisanOrigin', 'featured',
-              'creatorId', 'creatorStoreSlug', 'creatorStoreName', 'approvalStatus',
-              'madeToOrder', 'leadTimeDays', 'videoUrl', 'countryOfOrigin', 'hsnCode',
-              'updatedAt'
-            ])
-          ) ||
-          (isApprovedCreator() &&
-            'creatorId' in existing() &&
-            existing().creatorId == request.auth.uid &&
-            incoming().creatorId == existing().creatorId &&
-            incoming().featured == existing().featured &&
-            incoming().approvalStatus in ['pending', existing().approvalStatus] &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
-              'description', 'dimensions', 'care', 'imageUrl',
-              'galleryImages', 'artisanOrigin', 'approvalStatus',
-              'madeToOrder', 'leadTimeDays', 'videoUrl', 'countryOfOrigin', 'hsnCode',
-              'updatedAt'
-            ])
-          )
-        );
-
-      allow delete: if isValidId(productId) && (
-        isAdmin() || (isApprovedCreator() && 'creatorId' in existing() && existing().creatorId == request.auth.uid)
-      );
-    }
-
-    // Public Creator Storefronts (approved stores readable publicly; owner & admin see pending/suspended)
-    match /creators/{creatorId} {
-      allow get: if isValidId(creatorId) && (
-        resource.data.status == 'approved' ||
-        isOwner(creatorId) ||
-        isAdmin()
-      );
-      allow list: if resource.data.status == 'approved' || isAdminEmail() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
-
-      allow create: if isVerifiedUser() &&
-        isValidId(creatorId) &&
-        isOwner(creatorId) &&
-        isValidCreatorProfile(incoming()) &&
-        incoming().ownerUid == request.auth.uid &&
-        incoming().status == 'pending' &&
-        incoming().isHandmadeVerified == false &&
-        incoming().followersCount == 0 &&
-        !('commissionRate' in incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isValidId(creatorId) &&
-        isValidCreatorProfile(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().storeSlug == existing().storeSlug &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (isOwner(creatorId) &&
-            isVerifiedUser() &&
-            incoming().status == existing().status &&
-            incoming().isHandmadeVerified == existing().isHandmadeVerified &&
-            incoming().followersCount == existing().followersCount &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'storeName', 'tagline', 'bio', 'story', 'craftSpecialty',
-              'city', 'state', 'logoUrl', 'bannerUrl', 'socialLinks', 'updatedAt'
-            ])
-          ) ||
-          (isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'isHandmadeVerified', 'commissionRate',
-              'suspensionReason', 'updatedAt'
-            ])
-          )
-        );
-
-      allow delete: if false;
-    }
-
-    // Private Creator KYC & Bank Vault (STRICT PII isolation: owner & admin ONLY)
-    match /creatorKyc/{creatorId} {
-      allow get: if isVerifiedUser() && isValidId(creatorId) && (isOwner(creatorId) || isAdmin());
-      allow list: if isAdminEmail();
-
-      allow create: if isVerifiedUser() &&
-        isValidId(creatorId) &&
-        isOwner(creatorId) &&
-        isValidCreatorKyc(incoming()) &&
-        incoming().ownerUid == request.auth.uid &&
-        incoming().kycStatus == 'pending' &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isValidId(creatorId) &&
-        isValidCreatorKyc(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (isVerifiedUser() &&
-            isOwner(creatorId) &&
-            incoming().kycStatus == 'pending' &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'legalName', 'email', 'phone', 'businessType',
-              'panNumber', 'gstType', 'gstinOrEnrolmentId',
-              'addressLine', 'city', 'state', 'pincode',
-              'bankAccountHolder', 'bankAccountLast4', 'bankIfsc', 'bankName',
-              'upiId', 'complianceAccepted', 'complianceAcceptedAt', 'kycStatus', 'updatedAt'
-            ])
-          ) ||
-          (isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'kycStatus', 'adminNote', 'updatedAt'
-            ])
-          )
-        );
-
-      allow delete: if false;
-    }
-
-    // Creator follows (buyer can follow/unfollow their own entries)
-    match /creatorFollows/{followId} {
-      allow get: if isVerifiedUser() && isValidId(followId) && (resource.data.userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdminEmail());
-      allow create: if isVerifiedUser() &&
-        isValidId(followId) &&
-        incoming().keys().hasAll(['userId', 'creatorId', 'createdAt']) &&
-        incoming().keys().hasOnly(['userId', 'creatorId', 'createdAt']) &&
-        incoming().userId == request.auth.uid &&
-        isValidId(incoming().creatorId) &&
-        followId == request.auth.uid + '_' + incoming().creatorId &&
-        incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(followId) && existing().userId == request.auth.uid;
-    }
-
-    // Custom & made-to-order buyer requests
-    match /customOrderRequests/{requestId} {
-      allow get: if isVerifiedUser() && isValidId(requestId) && (
-        resource.data.buyerUid == request.auth.uid ||
-        resource.data.creatorId == request.auth.uid ||
-        isAdmin()
-      );
-      allow list: if isVerifiedUser() && (
-        resource.data.buyerUid == request.auth.uid ||
-        resource.data.creatorId == request.auth.uid ||
-        isAdminEmail()
-      );
-      allow create: if isVerifiedUser() &&
-        isValidId(requestId) &&
-        isValidCustomOrder(incoming()) &&
-        incoming().buyerUid == request.auth.uid &&
-        incoming().status == 'new' &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(requestId) &&
-        isValidCustomOrder(incoming()) &&
-        incoming().buyerUid == existing().buyerUid &&
-        incoming().creatorId == existing().creatorId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (existing().creatorId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quotedPriceINR', 'creatorReply', 'updatedAt'])
-          ) ||
-          (existing().buyerUid == request.auth.uid &&
-            incoming().status == 'cancelled' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          ) ||
-          isAdmin()
-        );
-      allow delete: if false;
-    }
-
-    // Grievance redressal tickets (Consumer Protection E-Commerce Rules)
-    match /grievances/{ticketId} {
-      allow get: if isVerifiedUser() && isValidId(ticketId) && (resource.data.userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdminEmail());
-      allow create: if isVerifiedUser() &&
-        isValidId(ticketId) &&
-        isValidGrievance(incoming()) &&
-        incoming().userId == request.auth.uid &&
-        incoming().status == 'open' &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isAdmin() &&
-        isValidId(ticketId) &&
-        isValidGrievance(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminResponse', 'updatedAt']);
-      allow delete: if false;
-    }
-
-    // Public marketplace configuration (zero joining fee, commission transparency, grievance officer)
-    match /marketplaceSettings/{settingId} {
-      allow get: if settingId == 'config';
-      allow list, delete: if false;
-      allow create, update: if isAdmin() &&
-        settingId == 'config' &&
-        incoming().keys().hasAll([
-          'defaultCommissionPercent', 'joiningFeeINR', 'listingFeeINR',
-          'grievanceOfficerName', 'grievanceOfficerEmail', 'updatedAt'
-        ]) &&
-        incoming().defaultCommissionPercent is number &&
-        incoming().defaultCommissionPercent >= 0 &&
-        incoming().defaultCommissionPercent <= 40 &&
-        incoming().joiningFeeINR is number && incoming().joiningFeeINR >= 0 &&
-        incoming().listingFeeINR is number && incoming().listingFeeINR >= 0 &&
-        incoming().grievanceOfficerName is string && incoming().grievanceOfficerName.size() <= 120 &&
-        incoming().grievanceOfficerEmail is string && incoming().grievanceOfficerEmail.size() <= 160 &&
-        incoming().updatedAt == request.time;
-    }
-
-    // Immutable admin audit logs
-    match /auditLogs/{logId} {
-      allow get: if isAdminEmail() && isValidId(logId);
-      allow list: if isAdminEmail();
       allow create: if isAdmin() &&
-        isValidId(logId) &&
-        incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
-        incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
-        incoming().actorUid == request.auth.uid &&
-        incoming().summary is string && incoming().summary.size() <= 400 &&
-        incoming().createdAt == request.time;
-      allow update, delete: if false;
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'category', 'price', 'originalPrice', 'stock',
+          'description', 'dimensions', 'care', 'imageUrl',
+          'galleryImages', 'artisanOrigin', 'featured', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(productId);
     }
 
     // Customer profiles (PII strictly isolated)
@@ -698,7 +308,7 @@ service cloud.firestore {
           'orderStatus', 'paymentStatus', 'updatedAt'
         ]);
 
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(orderId);
     }
 
     // Verified buyer product reviews (strictly tied to verified order line items)
