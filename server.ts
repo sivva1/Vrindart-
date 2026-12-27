@@ -54,9 +54,41 @@ interface SandboxOrderEntry {
   subtotalINR: number;
   shippingINR: number;
   shippingMethod: ShippingMethod;
+  couponCode?: string;
+  discountINR?: number;
+  shippingDiscountINR?: number;
   expiresAt: number;
 }
 const sandboxOrders = new Map<string, SandboxOrderEntry>();
+
+const COUPON_CODE_REGEX = /^[A-Z0-9-]{4,40}$/;
+const couponAttemptBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function rateLimitCouponAttempt(key: string): boolean {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxAttempts = 12;
+  if (couponAttemptBuckets.size > 1000) {
+    for (const [k, b] of couponAttemptBuckets.entries()) {
+      if (b.resetAt <= now) couponAttemptBuckets.delete(k);
+    }
+  }
+  const existing = couponAttemptBuckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    couponAttemptBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= maxAttempts) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+function normalizeCouponCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase();
+}
 
 function trackSandboxOrder(
   orderId: string,
@@ -64,7 +96,8 @@ function trackSandboxOrder(
   amountPaise: number,
   subtotalINR: number,
   shippingINR: number,
-  shippingMethod: ShippingMethod
+  shippingMethod: ShippingMethod,
+  couponMeta?: { couponCode?: string; discountINR?: number; shippingDiscountINR?: number }
 ): void {
   const now = Date.now();
   for (const [key, entry] of sandboxOrders.entries()) {
@@ -82,6 +115,11 @@ function trackSandboxOrder(
     subtotalINR,
     shippingINR,
     shippingMethod,
+    ...(couponMeta?.couponCode ? { couponCode: couponMeta.couponCode } : {}),
+    ...(typeof couponMeta?.discountINR === 'number' ? { discountINR: couponMeta.discountINR } : {}),
+    ...(typeof couponMeta?.shippingDiscountINR === 'number'
+      ? { shippingDiscountINR: couponMeta.shippingDiscountINR }
+      : {}),
     expiresAt: now + 60 * 60 * 1000,
   });
 }
@@ -401,6 +439,236 @@ function readFirestoreString(field: { stringValue?: string } | undefined): strin
   return typeof field?.stringValue === 'string' ? field.stringValue : '';
 }
 
+function readFirestoreBoolean(field: { booleanValue?: boolean } | undefined): boolean {
+  return Boolean(field?.booleanValue);
+}
+
+function readFirestoreTimestampMs(field: { timestampValue?: string } | undefined): number | null {
+  if (typeof field?.timestampValue !== 'string' || !field.timestampValue) return null;
+  const ms = Date.parse(field.timestampValue);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function readFirestoreStringArray(
+  field: { arrayValue?: { values?: Array<{ stringValue?: string }> } } | undefined
+): string[] {
+  const vals = field?.arrayValue?.values;
+  if (!Array.isArray(vals)) return [];
+  return vals
+    .map((v) => (typeof v?.stringValue === 'string' ? v.stringValue.trim().toLowerCase() : ''))
+    .filter(Boolean);
+}
+
+interface VerifiedCouponResult {
+  code: string;
+  label: string;
+  kind: 'first_customer_free' | 'creator_free' | 'promo_discount';
+  discountType: 'free_all' | 'percent' | 'flat';
+  discountValue: number;
+  freeShipping: boolean;
+  minSubtotalINR: number;
+  maxUses: number;
+  usedCount: number;
+  lockId: string;
+  productDiscountINR: number;
+  shippingDiscountINR: number;
+  totalDiscountINR: number;
+  finalTotalINR: number;
+}
+
+async function userHasPriorOrders(authUser: VerifiedFirebaseToken): Promise<boolean> {
+  if (!firebaseConfig?.projectId) return false;
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const runQueryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents:runQuery`;
+  const resp = await fetch(runQueryUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${authUser.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'orders' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'userId' },
+            op: 'EQUAL',
+            value: { stringValue: authUser.uid },
+          },
+        },
+        limit: 1,
+      },
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!resp.ok) {
+    throw new Error('Unable to verify order history for first-customer offer.');
+  }
+  const rows = (await resp.json()) as Array<{ document?: unknown }>;
+  return Array.isArray(rows) && rows.some((r) => Boolean(r && r.document));
+}
+
+async function verifyCouponForOrder(params: {
+  rawCode: unknown;
+  authUser: VerifiedFirebaseToken;
+  subtotalINR: number;
+  shippingINR: number;
+}): Promise<VerifiedCouponResult> {
+  const code = normalizeCouponCode(params.rawCode);
+  if (!COUPON_CODE_REGEX.test(code)) {
+    throw new Error('Invalid coupon code format.');
+  }
+  if (!firebaseConfig?.projectId) {
+    throw new Error('Coupon service is temporarily unavailable.');
+  }
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents`;
+
+  const couponResp = await fetch(`${baseUrl}/coupons/${encodeURIComponent(code)}`, {
+    headers: { Authorization: `Bearer ${params.authUser.token}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (couponResp.status === 404) {
+    throw new Error('Coupon code not found. Please check the spelling and try again.');
+  }
+  if (!couponResp.ok) {
+    throw new Error('Unable to verify coupon code right now.');
+  }
+
+  const docData = (await couponResp.json()) as {
+    fields?: Record<string, Record<string, unknown>>;
+  };
+  const f = docData.fields || {};
+  const active = readFirestoreBoolean(f.active as { booleanValue?: boolean } | undefined);
+  const label = readFirestoreString(f.label as { stringValue?: string } | undefined) || code;
+  const kindRaw = readFirestoreString(f.kind as { stringValue?: string } | undefined);
+  const kind: VerifiedCouponResult['kind'] =
+    kindRaw === 'first_customer_free' || kindRaw === 'creator_free' ? kindRaw : 'promo_discount';
+  const discountTypeRaw = readFirestoreString(
+    f.discountType as { stringValue?: string } | undefined
+  );
+  const discountType: VerifiedCouponResult['discountType'] =
+    discountTypeRaw === 'free_all' || discountTypeRaw === 'percent' || discountTypeRaw === 'flat'
+      ? discountTypeRaw
+      : 'flat';
+  const discountValue = readFirestoreNumber(
+    f.discountValue as { integerValue?: string; doubleValue?: number } | undefined
+  );
+  const freeShipping = readFirestoreBoolean(
+    f.freeShipping as { booleanValue?: boolean } | undefined
+  );
+  const minSubtotalINR = Math.max(
+    0,
+    readFirestoreNumber(
+      f.minSubtotalINR as { integerValue?: string; doubleValue?: number } | undefined
+    ) || 0
+  );
+  const maxUses = Math.max(
+    1,
+    Math.round(
+      readFirestoreNumber(f.maxUses as { integerValue?: string; doubleValue?: number } | undefined) ||
+        1
+    )
+  );
+  const usedCount = Math.max(
+    0,
+    Math.round(
+      readFirestoreNumber(
+        f.usedCount as { integerValue?: string; doubleValue?: number } | undefined
+      ) || 0
+    )
+  );
+  const expiresAtMs = readFirestoreTimestampMs(
+    f.expiresAt as { timestampValue?: string } | undefined
+  );
+  const allowedEmails = readFirestoreStringArray(
+    f.allowedEmails as { arrayValue?: { values?: Array<{ stringValue?: string }> } } | undefined
+  );
+
+  if (!active) {
+    throw new Error('This coupon code is no longer active.');
+  }
+  if (expiresAtMs !== null && Date.now() >= expiresAtMs) {
+    throw new Error('This coupon code has expired.');
+  }
+  if (usedCount >= maxUses) {
+    throw new Error(
+      maxUses === 1
+        ? 'This single-use coupon code has already been redeemed.'
+        : 'This coupon code has reached its maximum redemption limit.'
+    );
+  }
+  if (
+    allowedEmails.length > 0 &&
+    !allowedEmails.includes(params.authUser.email.trim().toLowerCase())
+  ) {
+    throw new Error('This coupon code is restricted to invited email addresses.');
+  }
+  if (params.subtotalINR < minSubtotalINR) {
+    throw new Error(`Minimum order subtotal of ₹${minSubtotalINR} is required for this coupon.`);
+  }
+
+  const lockId = maxUses === 1 ? code : `${code}_${params.authUser.uid}`;
+  const lockResp = await fetch(`${baseUrl}/couponLocks/${encodeURIComponent(lockId)}`, {
+    headers: { Authorization: `Bearer ${params.authUser.token}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (lockResp.ok) {
+    throw new Error(
+      maxUses === 1
+        ? 'This single-use coupon code has already been redeemed.'
+        : 'You have already redeemed this coupon code on your account.'
+    );
+  }
+
+  if (kind === 'first_customer_free') {
+    const hasOrders = await userHasPriorOrders(params.authUser);
+    if (hasOrders) {
+      throw new Error('This coupon is valid only for first-time Vrindart customers.');
+    }
+  }
+
+  let productDiscountINR = 0;
+  let shippingDiscountINR = 0;
+
+  if (discountType === 'free_all') {
+    productDiscountINR = params.subtotalINR;
+    shippingDiscountINR = params.shippingINR;
+  } else if (discountType === 'percent') {
+    const pct = Math.max(0, Math.min(100, Number(discountValue) || 0));
+    productDiscountINR = Math.min(params.subtotalINR, Math.round((params.subtotalINR * pct) / 100));
+    shippingDiscountINR = freeShipping ? params.shippingINR : 0;
+  } else {
+    const flat = Math.max(0, Math.round(Number(discountValue) || 0));
+    productDiscountINR = Math.min(params.subtotalINR, flat);
+    shippingDiscountINR = freeShipping ? params.shippingINR : 0;
+  }
+
+  const totalDiscountINR = productDiscountINR + shippingDiscountINR;
+  const finalTotalINR = Math.max(0, params.subtotalINR + params.shippingINR - totalDiscountINR);
+
+  return {
+    code,
+    label,
+    kind,
+    discountType,
+    discountValue,
+    freeShipping,
+    minSubtotalINR,
+    maxUses,
+    usedCount,
+    lockId,
+    productDiscountINR,
+    shippingDiscountINR,
+    totalDiscountINR,
+    finalTotalINR,
+  };
+}
+
 async function fetchAuthoritativeProduct(
   productId: string
 ): Promise<{ price: number; stock: number; title?: string } | null> {
@@ -551,7 +819,7 @@ const SERVER_FAQ_ITEMS = [
   {
     question: 'What is Vrindart’s transit damage refund policy?',
     answer:
-      'Refund or replacement for transit damage is valid only with a continuous, uncut 360-degree unboxing video starting from the sealed parcel emailed within 48 hours to vrindart7@gmail.com.',
+      'Refund or replacement for transit damage is valid only with a continuous, uncut 360-degree unboxing video starting from the sealed parcel emailed within 48 hours to support@vrindart.in.',
   },
   {
     question: 'Are raw unpainted white cement idols available for DIY painting?',
@@ -834,6 +1102,162 @@ async function createServer(): Promise<void> {
     res.status(status).json(payload);
   });
 
+  app.post('/api/apply-coupon', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rateKey = `${req.authUser!.uid}:${getRealClientIp(req)}`;
+      if (!rateLimitCouponAttempt(rateKey)) {
+        res.status(429).json({
+          valid: false,
+          error: 'Too many coupon attempts. Please wait a minute and try again.',
+        });
+        return;
+      }
+
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ valid: false, error: 'Invalid coupon request.' });
+        return;
+      }
+      const { couponCode, items, shippingMethod: rawShippingMethod } = body as {
+        couponCode?: unknown;
+        items?: unknown;
+        shippingMethod?: unknown;
+      };
+      const computed = await computeVerifiedTotalINR(items, rawShippingMethod);
+      const coupon = await verifyCouponForOrder({
+        rawCode: couponCode,
+        authUser: req.authUser!,
+        subtotalINR: computed.subtotal,
+        shippingINR: computed.shipping,
+      });
+
+      res.json({
+        valid: true,
+        code: coupon.code,
+        label: coupon.label,
+        kind: coupon.kind,
+        discountType: coupon.discountType,
+        freeShipping: coupon.freeShipping,
+        maxUses: coupon.maxUses,
+        lockId: coupon.lockId,
+        subtotalINR: computed.subtotal,
+        shippingINR: computed.shipping,
+        productDiscountINR: coupon.productDiscountINR,
+        shippingDiscountINR: coupon.shippingDiscountINR,
+        discountAmountINR: coupon.totalDiscountINR,
+        totalINR: coupon.finalTotalINR,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to apply coupon code.';
+      res.status(400).json({ valid: false, error: message });
+    }
+  });
+
+  app.post('/api/redeem-free-order', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rateKey = `${req.authUser!.uid}:${getRealClientIp(req)}`;
+      if (!rateLimitCouponAttempt(rateKey)) {
+        res.status(429).json({
+          error: 'Too many redemption attempts. Please wait a minute and try again.',
+        });
+        return;
+      }
+
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'Invalid redemption payload.' });
+        return;
+      }
+      const {
+        couponCode,
+        items,
+        shippingMethod: rawShippingMethod,
+        turnstileToken,
+      } = body as {
+        couponCode?: unknown;
+        items?: unknown;
+        shippingMethod?: unknown;
+        turnstileToken?: unknown;
+      };
+
+      const turnstileSecret = cleanEnv(process.env.TURNSTILE_SECRET_KEY);
+      if (turnstileSecret) {
+        if (
+          typeof turnstileToken !== 'string' ||
+          turnstileToken.trim().length < 10 ||
+          turnstileToken.length > 4096
+        ) {
+          res.status(403).json({
+            error: 'Please complete the Cloudflare security check before claiming this offer.',
+          });
+          return;
+        }
+        const formBody = new URLSearchParams();
+        formBody.set('secret', turnstileSecret);
+        formBody.set('response', turnstileToken.trim());
+        const remoteIp = getRealClientIp(req);
+        if (remoteIp && remoteIp !== 'unknown') formBody.set('remoteip', remoteIp);
+        const cfResp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formBody.toString(),
+        });
+        const cfOutcome = cfResp.ok ? ((await cfResp.json()) as { success?: boolean }) : null;
+        if (!cfOutcome?.success) {
+          res.status(403).json({
+            error: 'Cloudflare security verification failed or expired. Please retry.',
+          });
+          return;
+        }
+      }
+
+      const computed = await computeVerifiedTotalINR(items, rawShippingMethod);
+      const coupon = await verifyCouponForOrder({
+        rawCode: couponCode,
+        authUser: req.authUser!,
+        subtotalINR: computed.subtotal,
+        shippingINR: computed.shipping,
+      });
+
+      if (coupon.discountType !== 'free_all' || !coupon.freeShipping || coupon.finalTotalINR !== 0) {
+        res.status(400).json({
+          error: 'This coupon does not cover 100% of the order and delivery fee.',
+        });
+        return;
+      }
+
+      const orderId = `order_cpn_${crypto.randomBytes(6).toString('hex')}`;
+      const paymentId = `pay_cpn_${crypto.randomBytes(6).toString('hex')}`;
+      const receiptSecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET) || SANDBOX_SIGNING_SECRET;
+      const signature = crypto
+        .createHmac('sha256', receiptSecret)
+        .update(`${orderId}|${paymentId}|${coupon.code}|${req.authUser!.uid}`)
+        .digest('hex');
+
+      res.json({
+        authorized: true,
+        orderId,
+        paymentId,
+        signature,
+        couponCode: coupon.code,
+        couponLabel: coupon.label,
+        couponKind: coupon.kind,
+        lockId: coupon.lockId,
+        maxUses: coupon.maxUses,
+        verifiedItems: computed.items,
+        verifiedSubtotalINR: computed.subtotal,
+        verifiedShippingINR: computed.shipping,
+        verifiedShippingMethod: computed.shippingMethod,
+        verifiedShippingDiscountINR: coupon.shippingDiscountINR,
+        verifiedDiscountAmountINR: coupon.totalDiscountINR,
+        verifiedAmountINR: 0,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to redeem coupon order.';
+      res.status(400).json({ error: message });
+    }
+  });
+
   app.post('/api/create-order', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const body = req.body;
@@ -844,10 +1268,12 @@ async function createServer(): Promise<void> {
       const {
         items,
         shippingMethod: rawShippingMethod,
+        couponCode: rawCouponCode,
         turnstileToken,
       } = body as {
         items?: unknown;
         shippingMethod?: unknown;
+        couponCode?: unknown;
         turnstileToken?: unknown;
       };
 
@@ -878,10 +1304,29 @@ async function createServer(): Promise<void> {
         }
       }
 
-      const { subtotal, shipping, shippingMethod, total } = await computeVerifiedTotalINR(
+      const { subtotal, shipping, shippingMethod, total: rawTotal } = await computeVerifiedTotalINR(
         items,
         rawShippingMethod
       );
+
+      let total = rawTotal;
+      let appliedCoupon: VerifiedCouponResult | null = null;
+      if (typeof rawCouponCode === 'string' && rawCouponCode.trim()) {
+        appliedCoupon = await verifyCouponForOrder({
+          rawCode: rawCouponCode,
+          authUser: req.authUser!,
+          subtotalINR: subtotal,
+          shippingINR: shipping,
+        });
+        if (appliedCoupon.finalTotalINR === 0) {
+          res.status(400).json({
+            error: 'This coupon makes your order 100% free — click "Claim Free Order" instead.',
+          });
+          return;
+        }
+        total = appliedCoupon.finalTotalINR;
+      }
+
       const amountPaise = Math.round(total * 100);
       const receipt = `vrd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -906,6 +1351,7 @@ async function createServer(): Promise<void> {
               origin: 'Muzaffarnagar, Uttar Pradesh',
               shippingMethod,
               shippingINR: String(shipping),
+              ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
             },
           }),
         });
@@ -930,6 +1376,14 @@ async function createServer(): Promise<void> {
           shippingMethod,
           currency: rzpOrder.currency,
           keyId,
+          ...(appliedCoupon
+            ? {
+                couponCode: appliedCoupon.code,
+                discountAmountINR: appliedCoupon.totalDiscountINR,
+                shippingDiscountINR: appliedCoupon.shippingDiscountINR,
+                lockId: appliedCoupon.lockId,
+              }
+            : {}),
         });
         return;
       }
@@ -947,7 +1401,14 @@ async function createServer(): Promise<void> {
         amountPaise,
         subtotal,
         shipping,
-        shippingMethod
+        shippingMethod,
+        appliedCoupon
+          ? {
+              couponCode: appliedCoupon.code,
+              discountINR: appliedCoupon.totalDiscountINR,
+              shippingDiscountINR: appliedCoupon.shippingDiscountINR,
+            }
+          : undefined
       );
 
       res.json({
@@ -962,6 +1423,14 @@ async function createServer(): Promise<void> {
         shippingMethod,
         currency: 'INR',
         keyId: null,
+        ...(appliedCoupon
+          ? {
+              couponCode: appliedCoupon.code,
+              discountAmountINR: appliedCoupon.totalDiscountINR,
+              shippingDiscountINR: appliedCoupon.shippingDiscountINR,
+              lockId: appliedCoupon.lockId,
+            }
+          : {}),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to create payment order.';
@@ -984,6 +1453,7 @@ async function createServer(): Promise<void> {
         mode,
         items,
         shippingMethod: rawShippingMethod,
+        couponCode: rawCouponCode,
       } = body as {
         razorpay_order_id?: unknown;
         razorpay_payment_id?: unknown;
@@ -991,6 +1461,7 @@ async function createServer(): Promise<void> {
         mode?: unknown;
         items?: unknown;
         shippingMethod?: unknown;
+        couponCode?: unknown;
       };
 
       const orderId = typeof razorpay_order_id === 'string' ? razorpay_order_id.trim() : '';
@@ -1037,6 +1508,7 @@ async function createServer(): Promise<void> {
       let verifiedShippingINR: number = SHIPPING_RATES_INR[resolvedShipping];
       let verifiedShippingMethod: ShippingMethod = resolvedShipping;
       let verifiedItems: CartItemPayload[] | undefined;
+      let verifiedCoupon: VerifiedCouponResult | null = null;
 
       if (items !== undefined) {
         const computed = await computeVerifiedTotalINR(items, resolvedShipping);
@@ -1045,6 +1517,15 @@ async function createServer(): Promise<void> {
         verifiedShippingINR = computed.shipping;
         verifiedShippingMethod = computed.shippingMethod;
         verifiedItems = computed.items;
+        if (typeof rawCouponCode === 'string' && rawCouponCode.trim()) {
+          verifiedCoupon = await verifyCouponForOrder({
+            rawCode: rawCouponCode,
+            authUser: req.authUser!,
+            subtotalINR: computed.subtotal,
+            shippingINR: computed.shipping,
+          });
+          verifiedAmountINR = verifiedCoupon.finalTotalINR;
+        }
       }
 
       if (liveConfigured) {
@@ -1070,7 +1551,7 @@ async function createServer(): Promise<void> {
           id?: string;
           amount?: number;
           currency?: string;
-          notes?: { uid?: string; shippingMethod?: string };
+          notes?: { uid?: string; shippingMethod?: string; couponCode?: string };
         };
         const rzpPayment = (await paymentResp.json()) as {
           id?: string;
@@ -1152,6 +1633,14 @@ async function createServer(): Promise<void> {
         verifiedShippingMethod,
         verifiedItems,
         verifiedByUid: req.authUser?.uid,
+        ...(verifiedCoupon
+          ? {
+              couponCode: verifiedCoupon.code,
+              discountAmountINR: verifiedCoupon.totalDiscountINR,
+              shippingDiscountINR: verifiedCoupon.shippingDiscountINR,
+              lockId: verifiedCoupon.lockId,
+            }
+          : {}),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Payment verification failed.';
@@ -1310,7 +1799,7 @@ async function createServer(): Promise<void> {
       '## Key Storefront Facts',
       `- Website: ${baseUrl}`,
       '- Workshop: Muzaffarnagar, Uttar Pradesh (PIN 251001), India',
-      '- Contact: vrindart7@gmail.com',
+      '- Contact: support@vrindart.in',
       '- Offline Presence: Over 150+ households served directly in local markets before launching vrindart.in',
       '- Delivery: ₹80 India Post Delivery (collect from nearest Post Office if undelivered) or ₹120 Other Courier Delivery across India; cushioned twin-divider box packing',
       '- Refund Policy: Transit damage refund or replacement valid only with continuous 360° unboxing video',
@@ -1363,7 +1852,7 @@ async function createServer(): Promise<void> {
         height: 512,
       },
       image: `${baseUrl}/assets/aistudio/ganesh-lakshmi-set_211d8248.jpg`,
-      email: 'vrindart7@gmail.com',
+      email: 'support@vrindart.in',
       priceRange: '₹549 – ₹42,000',
       description:
         'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, elephant decor, sacred brass, and spiritual art crafted in Muzaffarnagar, Uttar Pradesh.',
@@ -1442,7 +1931,7 @@ async function createServer(): Promise<void> {
     `;
     const footerHtml = `
       <footer>
-        <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:vrindart7@gmail.com">vrindart7@gmail.com</a></p>
+        <p>Vrindart Studio · Muzaffarnagar, Uttar Pradesh (PIN 251001) · <a href="mailto:support@vrindart.in">support@vrindart.in</a></p>
         <p>Official Channels: <a href="https://youtube.com/@vrindart" rel="noopener noreferrer">YouTube</a> · <a href="https://www.instagram.com/vrindart.in" rel="noopener noreferrer">Instagram</a> · <a href="https://pin.it/1rZ4SrGxt" rel="noopener noreferrer">Pinterest</a></p>
         <p>Pan-India Shipping: India Post ₹80 (collect from nearest Post Office if undelivered) · Other Courier ₹120 · Damage refund valid only with uncut 360° unboxing video.</p>
       </footer>

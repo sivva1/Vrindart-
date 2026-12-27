@@ -227,6 +227,18 @@
           "type": "number",
           "description": "Authoritative shipping fee in INR (80 for india_post, 120 for express_courier)."
         },
+        "couponCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "discountAmount": {
+          "type": "number"
+        },
+        "shippingDiscount": {
+          "type": "number"
+        },
         "totalAmount": {
           "type": "number"
         },
@@ -236,7 +248,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["razorpay", "razorpay_test"]
+          "enum": ["razorpay", "razorpay_test", "coupon_free"]
         },
         "paymentStatus": {
           "type": "string",
@@ -366,6 +378,49 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Secure coupon code supporting globally single-use first-customer/creator free codes and capped promo discounts.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "kind": { "type": "string", "enum": ["first_customer_free", "creator_free", "promo_discount"] },
+        "discountType": { "type": "string", "enum": ["free_all", "percent", "flat"] },
+        "discountValue": { "type": "number" },
+        "freeShipping": { "type": "boolean" },
+        "minSubtotalINR": { "type": "number" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "allowedEmails": { "type": "array" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "label", "kind", "discountType", "discountValue",
+        "freeShipping", "minSubtotalINR", "maxUses", "usedCount",
+        "active", "createdByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "CouponLock": {
+      "title": "CouponLock",
+      "description": "Immutable atomic redemption lock preventing double-use globally (for maxUses == 1) or per user.",
+      "type": "object",
+      "properties": {
+        "couponCode": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["couponCode", "userId", "userEmail", "orderId", "discountAmount", "totalAmount", "createdAt"]
     }
   },
   "firestore": {
@@ -379,11 +434,19 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders and verified Razorpay transaction records."
+      "description": "Customer orders and verified Razorpay or coupon_free transaction records."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Verified buyer ratings and reviews tied to paid order line items."
+    },
+    "/coupons/{couponCode}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Exact-code get only for verified users (no listing); full management for admins."
+    },
+    "/couponLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/CouponLock" },
+      "description": "Immutable redemption locks enforcing atomic single-use guarantees."
     }
   }
 }

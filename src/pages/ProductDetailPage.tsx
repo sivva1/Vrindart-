@@ -587,7 +587,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                       <Package className="w-3.5 h-3.5 text-[#C5A059] shrink-0 mt-0.5" />
                       <span>
                         Damage refund or replacement is <strong>only valid</strong> with an uncut
-                        360° unboxing video from sealed parcel opening sent to vrindart7@gmail.com.
+                        360° unboxing video from sealed parcel opening sent to support@vrindart.in.
                       </span>
                     </p>
                   </div>

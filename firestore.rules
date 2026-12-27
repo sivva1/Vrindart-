@@ -109,6 +109,107 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidCouponCode(code) {
+      return code is string &&
+        code.size() >= 4 &&
+        code.size() <= 40 &&
+        code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function expectedCouponLockId(couponCode, maxUses) {
+      return maxUses == 1 ? couponCode : couponCode + '_' + request.auth.uid;
+    }
+
+    function couponNotExpired(coupon) {
+      return !('expiresAt' in coupon) || coupon.expiresAt == null || request.time < coupon.expiresAt;
+    }
+
+    function couponAllowsUser(coupon) {
+      return !('allowedEmails' in coupon) ||
+        coupon.allowedEmails.size() == 0 ||
+        (request.auth.token.email in coupon.allowedEmails);
+    }
+
+    function isValidCouponDoc(data) {
+      return data.keys().hasAll([
+        'code', 'label', 'kind', 'discountType', 'discountValue',
+        'freeShipping', 'minSubtotalINR', 'maxUses', 'usedCount',
+        'active', 'createdByEmail', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code', 'label', 'kind', 'discountType', 'discountValue',
+        'freeShipping', 'minSubtotalINR', 'maxUses', 'usedCount',
+        'active', 'allowedEmails', 'expiresAt', 'note',
+        'createdByEmail', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidCouponCode(data.code) &&
+      data.label is string && data.label.size() >= 2 && data.label.size() <= 100 &&
+      data.kind in ['first_customer_free', 'creator_free', 'promo_discount'] &&
+      data.discountType in ['free_all', 'percent', 'flat'] &&
+      data.discountValue is number && data.discountValue >= 1 && data.discountValue <= 1000000 &&
+      (data.discountType != 'percent' || data.discountValue <= 100) &&
+      (data.discountType != 'free_all' || (data.discountValue == 100 && data.freeShipping == true)) &&
+      data.freeShipping is bool &&
+      data.minSubtotalINR is number && data.minSubtotalINR >= 0 && data.minSubtotalINR <= 1000000 &&
+      data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 10000 &&
+      data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+      data.active is bool &&
+      (!('allowedEmails' in data) || (data.allowedEmails is list && data.allowedEmails.size() <= 50)) &&
+      (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+      (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+      data.createdByEmail is string && data.createdByEmail.size() >= 3 && data.createdByEmail.size() <= 160 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCouponLock(data) {
+      return data.keys().hasAll([
+        'couponCode', 'userId', 'userEmail', 'orderId',
+        'discountAmount', 'totalAmount', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'couponCode', 'userId', 'userEmail', 'orderId',
+        'discountAmount', 'totalAmount', 'createdAt'
+      ]) &&
+      isValidCouponCode(data.couponCode) &&
+      isValidId(data.userId) &&
+      data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+      isValidId(data.orderId) && data.orderId.size() >= 4 && data.orderId.size() <= 120 &&
+      data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000000 &&
+      data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000 &&
+      data.createdAt is timestamp;
+    }
+
+    function hasValidAtomicCouponRedemption(orderId, data) {
+      let coupon = get(/databases/$(database)/documents/coupons/$(data.couponCode)).data;
+      let afterCoupon = getAfter(/databases/$(database)/documents/coupons/$(data.couponCode)).data;
+      let lockId = expectedCouponLockId(data.couponCode, coupon.maxUses);
+      let afterLock = getAfter(/databases/$(database)/documents/couponLocks/$(lockId)).data;
+      return coupon.active == true &&
+        coupon.usedCount < coupon.maxUses &&
+        couponNotExpired(coupon) &&
+        couponAllowsUser(coupon) &&
+        data.subtotalAmount >= coupon.minSubtotalINR &&
+        afterCoupon.usedCount == coupon.usedCount + 1 &&
+        existsAfter(/databases/$(database)/documents/couponLocks/$(lockId)) &&
+        afterLock.orderId == orderId &&
+        afterLock.couponCode == data.couponCode &&
+        afterLock.userId == request.auth.uid &&
+        (
+          (data.paymentMethod == 'coupon_free' &&
+            coupon.discountType == 'free_all' &&
+            coupon.freeShipping == true &&
+            data.totalAmount == 0 &&
+            data.discountAmount == data.subtotalAmount + data.shippingCost &&
+            data.shippingDiscount == data.shippingCost) ||
+          (data.paymentMethod in ['razorpay', 'razorpay_test'] &&
+            data.totalAmount >= 1 &&
+            data.discountAmount >= 0 &&
+            data.discountAmount <= data.subtotalAmount + data.shippingCost &&
+            data.totalAmount == data.subtotalAmount + data.shippingCost - data.discountAmount)
+        );
+    }
+
     // Validation blueprint: Order
     function isValidOrder(data) {
       return data.keys().hasAll([
@@ -122,6 +223,7 @@ service cloud.firestore {
         'userId', 'customerName', 'customerEmail', 'customerPhone',
         'shippingAddress', 'city', 'state', 'pincode',
         'items', 'subtotalAmount', 'shippingMethod', 'shippingCost',
+        'couponCode', 'discountAmount', 'shippingDiscount',
         'totalAmount', 'currency', 'paymentMethod',
         'paymentStatus', 'orderStatus', 'razorpayOrderId',
         'razorpayPaymentId', 'razorpaySignature', 'createdAt', 'updatedAt'
@@ -148,10 +250,20 @@ service cloud.firestore {
         ((data.shippingMethod == 'india_post' && data.shippingCost == 80) ||
          (data.shippingMethod == 'express_courier' && data.shippingCost == 120))
       )) &&
-      (!('subtotalAmount' in data) || !('shippingCost' in data) || data.totalAmount == data.subtotalAmount + data.shippingCost) &&
-      data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 100000000 &&
+      (!('couponCode' in data) || isValidCouponCode(data.couponCode)) &&
+      (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000000)) &&
+      (!('shippingDiscount' in data) || (data.shippingDiscount is number && data.shippingDiscount >= 0 && data.shippingDiscount <= 120)) &&
+      (
+        ('couponCode' in data && 'subtotalAmount' in data && 'shippingCost' in data && 'discountAmount' in data &&
+          data.totalAmount == data.subtotalAmount + data.shippingCost - data.discountAmount &&
+          data.totalAmount >= 0) ||
+        (!('couponCode' in data) &&
+          (!('subtotalAmount' in data) || !('shippingCost' in data) || data.totalAmount == data.subtotalAmount + data.shippingCost) &&
+          data.totalAmount >= 1)
+      ) &&
+      data.totalAmount is number && data.totalAmount <= 100000000 &&
       data.currency == 'INR' &&
-      data.paymentMethod in ['razorpay', 'razorpay_test'] &&
+      data.paymentMethod in ['razorpay', 'razorpay_test', 'coupon_free'] &&
       data.paymentStatus in ['verified', 'pending_verification'] &&
       data.orderStatus in ['Confirmed', 'Crafting & Packing', 'Shipped', 'Delivered'] &&
       isValidId(data.razorpayOrderId) && data.razorpayOrderId.size() >= 4 && data.razorpayOrderId.size() <= 120 &&
@@ -287,7 +399,11 @@ service cloud.firestore {
         'shippingCost' in incoming() &&
         incoming().orderStatus == 'Confirmed' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          (!('couponCode' in incoming()) && incoming().paymentMethod in ['razorpay', 'razorpay_test']) ||
+          ('couponCode' in incoming() && hasValidAtomicCouponRedemption(orderId, incoming()))
+        );
 
       allow update: if isAdmin() &&
         isValidId(orderId) &&
@@ -304,6 +420,74 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+    }
+
+    // Secure Coupons (exact-code get ONLY for verified buyers; NO listing for non-admins)
+    match /coupons/{couponCode} {
+      allow get: if isVerifiedUser() && isValidCouponCode(couponCode);
+      allow list: if isAdminEmail();
+
+      allow create: if isAdmin() &&
+        isValidCouponCode(couponCode) &&
+        isValidCouponDoc(incoming()) &&
+        incoming().code == couponCode &&
+        incoming().usedCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidCouponCode(couponCode) &&
+        isValidCouponDoc(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'kind', 'discountType', 'discountValue', 'freeShipping',
+              'minSubtotalINR', 'maxUses', 'active', 'allowedEmails',
+              'expiresAt', 'note', 'updatedAt'
+            ])
+          ) ||
+          (isVerifiedUser() &&
+            existing().active == true &&
+            existing().usedCount < existing().maxUses &&
+            couponNotExpired(existing()) &&
+            couponAllowsUser(existing()) &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/couponLocks/$(expectedCouponLockId(couponCode, existing().maxUses)))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidCouponCode(couponCode);
+    }
+
+    // Immutable atomic coupon redemption locks (prevents double-use globally or per user)
+    match /couponLocks/{lockId} {
+      allow get: if isVerifiedUser() && isValidId(lockId) && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow list: if isAdminEmail();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(lockId) &&
+        isValidCouponLock(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/coupons/$(incoming().couponCode)) &&
+        get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.active == true &&
+        get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.usedCount < get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.maxUses &&
+        couponNotExpired(get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data) &&
+        couponAllowsUser(get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data) &&
+        lockId == expectedCouponLockId(
+          incoming().couponCode,
+          get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.maxUses
+        ) &&
+        getAfter(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.usedCount == get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.usedCount + 1 &&
+        existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+        getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.userId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.couponCode == incoming().couponCode;
+
+      allow update, delete: if false;
     }
 
     // Verified buyer product reviews (strictly tied to verified order line items)

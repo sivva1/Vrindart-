@@ -531,7 +531,7 @@ export function AuthAccountPage() {
                         </span>
                       )}
                       <a
-                        href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
+                        href={`mailto:support@vrindart.in?subject=${encodeURIComponent(
                           `Order Support #${order.id.slice(-8).toUpperCase()}`
                         )}`}
                         className="inline-flex items-center gap-1 text-[#0D261F] underline underline-offset-4 decoration-[#C5A059] hover:text-[#8E6F36]"

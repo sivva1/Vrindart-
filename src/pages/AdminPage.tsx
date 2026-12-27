@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import { useStore, type ProductInput } from '../context/StoreContext';
 import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR, formatTimestamp, sanitizeImageUrl } from '../lib/format';
 import { IndiaPostLogo } from '../components/DeliveryBadges';
+import { AdminCouponsTab } from '../components/AdminCouponsTab';
 import {
   getShippingMethodLabel,
   ORDER_STATUSES,
@@ -74,7 +76,7 @@ export function AdminPage() {
     showToast,
   } = useStore();
 
-  const [tab, setTab] = useState<'products' | 'orders' | 'reviews'>('products');
+  const [tab, setTab] = useState<'products' | 'orders' | 'coupons' | 'reviews'>('products');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
@@ -330,6 +332,18 @@ export function AdminPage() {
                 {reviews.length}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('coupons')}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
+                tab === 'coupons'
+                  ? 'bg-[#C5A059] text-[#0D261F]'
+                  : 'text-[#D5CFC4] hover:bg-white/8'
+              }`}
+            >
+              <Tag className="w-4 h-4" />
+              <span>Coupons & Offers</span>
+            </button>
           </nav>
 
           {!catalogIsLive && (
@@ -572,6 +586,12 @@ export function AdminPage() {
                           <span>{formatTimestamp(order.createdAt)}</span>
                           <span aria-hidden="true">·</span>
                           <span>{order.razorpayPaymentId}</span>
+                          {order.couponCode && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0D261F] text-[#FAF7F2] text-[10px] font-semibold uppercase tracking-wider tabular-nums">
+                              <Tag className="w-3 h-3 text-[#C5A059]" />
+                              <span>{order.couponCode}</span>
+                            </span>
+                          )}
                         </div>
                         <p className="font-medium text-sm text-[#1C1A17]">
                           {order.customerName} ({order.customerPhone})
@@ -629,6 +649,8 @@ export function AdminPage() {
                 </div>
               )}
             </div>
+          ) : tab === 'coupons' ? (
+            <AdminCouponsTab />
           ) : (
             <div className="bg-white border border-black/8">
               <div className="px-6 py-5 border-b border-black/8 flex flex-wrap items-center justify-between gap-4">
@@ -1170,7 +1192,7 @@ export function AdminPage() {
                       Muzaffarnagar, Uttar Pradesh · PIN 251001, India
                     </p>
                     <p className="text-xs text-[#5C574F]">
-                      vrindart.in · vrindart7@gmail.com
+                      vrindart.in · support@vrindart.in
                     </p>
                   </div>
                 </div>
@@ -1221,7 +1243,9 @@ export function AdminPage() {
                   <p className="text-[#47423B]">
                     Gateway:{' '}
                     <span className="font-medium text-[#1C1A17]">
-                      Razorpay ({invoiceOrder.paymentMethod === 'razorpay' ? 'Live Payment' : 'Verified Test Mode'})
+                      {invoiceOrder.paymentMethod === 'coupon_free'
+                        ? `Coupon Free Order (${invoiceOrder.couponCode || 'Single-Use'})`
+                        : `Razorpay (${invoiceOrder.paymentMethod === 'razorpay' ? 'Live Payment' : 'Verified Test Mode'})`}
                     </span>
                   </p>
                   <p className="text-[#47423B]">
@@ -1304,10 +1328,20 @@ export function AdminPage() {
                           {deliveryCharge === 0 ? 'Free (₹0)' : formatINR(deliveryCharge)}
                         </span>
                       </div>
+                      {invoiceOrder.couponCode && (invoiceOrder.discountAmount ?? 0) > 0 && (
+                        <div className="flex justify-between items-center text-[#0D261F] font-medium">
+                          <span>Coupon Discount ({invoiceOrder.couponCode})</span>
+                          <span className="tabular-nums">
+                            −{formatINR(invoiceOrder.discountAmount ?? 0)}
+                          </span>
+                        </div>
+                      )}
                       <div className="pt-2.5 border-t border-black/15 flex justify-between items-baseline text-sm font-semibold text-[#1C1A17]">
                         <span>Grand Total Paid (INR)</span>
                         <span className="text-base text-[#0D261F] tabular-nums">
-                          {formatINR(invoiceOrder.totalAmount)}
+                          {invoiceOrder.totalAmount === 0
+                            ? '₹0 (Free)'
+                            : formatINR(invoiceOrder.totalAmount)}
                         </span>
                       </div>
                     </div>

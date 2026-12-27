@@ -7,11 +7,12 @@ import {
   Plus,
   Printer,
   ShieldCheck,
+  Tag,
   Trash2,
   Truck,
   X,
 } from 'lucide-react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, increment, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatINR } from '../lib/format';
@@ -31,9 +32,25 @@ import {
   getShippingMethodLabel,
   SHIPPING_OPTIONS,
   SHIPPING_RATES_INR,
+  type CouponDiscountType,
+  type CouponKind,
   type OrderRecord,
   type ShippingMethod,
 } from '../types';
+
+interface AppliedCoupon {
+  code: string;
+  label: string;
+  kind: CouponKind;
+  discountType: CouponDiscountType;
+  freeShipping: boolean;
+  maxUses: number;
+  lockId: string;
+  productDiscountINR: number;
+  shippingDiscountINR: number;
+  discountAmountINR: number;
+  totalINR: number;
+}
 
 interface SandboxModalState {
   orderId: string;
@@ -42,6 +59,9 @@ interface SandboxModalState {
   amountINR: number;
   shippingMethod: ShippingMethod;
   shippingINR: number;
+  couponCode?: string;
+  discountAmountINR?: number;
+  shippingDiscountINR?: number;
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -95,6 +115,11 @@ export function CartCheckoutPage() {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
 
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
     fetch(`${API_BASE}/api/config`)
@@ -130,9 +155,28 @@ export function CartCheckoutPage() {
   }, [user, userProfile]);
 
   const shippingCost = SHIPPING_RATES_INR[shippingMethod];
-  const totalAmount = cartSubtotal + shippingCost;
+  const baseTotalAmount = cartSubtotal + shippingCost;
+  const discountAmount = appliedCoupon ? appliedCoupon.discountAmountINR : 0;
+  const shippingDiscount = appliedCoupon ? appliedCoupon.shippingDiscountINR : 0;
+  const payableTotal = appliedCoupon ? appliedCoupon.totalINR : baseTotalAmount;
+  const isFreeCouponCheckout = Boolean(
+    appliedCoupon &&
+      appliedCoupon.discountType === 'free_all' &&
+      appliedCoupon.freeShipping &&
+      payableTotal === 0
+  );
   const pinPreview = useMemo(() => lookupIndianPincode(pincode), [pincode]);
   const [livePinResult, setLivePinResult] = useState<PincodeLookupResult | null>(null);
+
+  // Clear applied coupon if cart subtotal or shipping choice changes so displayed totals never drift.
+  const cartPricingKey = `${cartSubtotal}:${shippingMethod}`;
+  useEffect(() => {
+    setAppliedCoupon((prev) => {
+      if (!prev) return prev;
+      setCouponError('Cart or delivery option changed — please click Apply again.');
+      return null;
+    });
+  }, [cartPricingKey]);
 
   useEffect(() => {
     if (pincode.length !== 6) {
@@ -180,12 +224,16 @@ export function CartCheckoutPage() {
     razorpayOrderId: string;
     razorpayPaymentId: string;
     razorpaySignature: string;
-    paymentMethod: 'razorpay' | 'razorpay_test';
+    paymentMethod: 'razorpay' | 'razorpay_test' | 'coupon_free';
     shippingMethod: ShippingMethod;
     verifiedAmountINR?: number;
     verifiedSubtotalINR?: number;
     verifiedShippingINR?: number;
     verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
+    couponCode?: string;
+    discountAmountINR?: number;
+    shippingDiscountINR?: number;
+    lockId?: string;
   }) => {
     if (!user) return;
     const cleanGatewayOrderId = verification.razorpayOrderId.trim();
@@ -212,10 +260,31 @@ export function CartCheckoutPage() {
       verification.verifiedSubtotalINR >= 1
         ? verification.verifiedSubtotalINR
         : authoritativeItems.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
+
+    const hasCoupon = Boolean(verification.couponCode && verification.lockId);
+    const authoritativeDiscount =
+      hasCoupon &&
+      typeof verification.discountAmountINR === 'number' &&
+      Number.isFinite(verification.discountAmountINR) &&
+      verification.discountAmountINR >= 0
+        ? Math.min(authoritativeSubtotal + authoritativeShipping, verification.discountAmountINR)
+        : 0;
+    const authoritativeShippingDiscount =
+      hasCoupon &&
+      typeof verification.shippingDiscountINR === 'number' &&
+      Number.isFinite(verification.shippingDiscountINR) &&
+      verification.shippingDiscountINR >= 0
+        ? Math.min(authoritativeShipping, verification.shippingDiscountINR)
+        : 0;
+
     const authoritativeTotal =
-      typeof verification.verifiedAmountINR === 'number' &&
-      Number.isFinite(verification.verifiedAmountINR) &&
-      verification.verifiedAmountINR >= 1
+      verification.paymentMethod === 'coupon_free'
+        ? 0
+        : hasCoupon
+        ? authoritativeSubtotal + authoritativeShipping - authoritativeDiscount
+        : typeof verification.verifiedAmountINR === 'number' &&
+          Number.isFinite(verification.verifiedAmountINR) &&
+          verification.verifiedAmountINR >= 1
         ? verification.verifiedAmountINR
         : authoritativeSubtotal + authoritativeShipping;
 
@@ -232,6 +301,13 @@ export function CartCheckoutPage() {
       subtotalAmount: authoritativeSubtotal,
       shippingMethod: verification.shippingMethod,
       shippingCost: authoritativeShipping,
+      ...(hasCoupon && verification.couponCode
+        ? {
+            couponCode: verification.couponCode,
+            discountAmount: authoritativeDiscount,
+            shippingDiscount: authoritativeShippingDiscount,
+          }
+        : {}),
       totalAmount: authoritativeTotal,
       currency: 'INR' as const,
       paymentMethod: verification.paymentMethod,
@@ -245,16 +321,127 @@ export function CartCheckoutPage() {
     };
 
     try {
-      await setDoc(doc(db, 'orders', orderDocId), orderPayload);
+      if (hasCoupon && verification.couponCode && verification.lockId) {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'orders', orderDocId), orderPayload);
+        batch.set(doc(db, 'couponLocks', verification.lockId), {
+          couponCode: verification.couponCode,
+          userId: user.uid,
+          userEmail: (user.email || customerEmail.trim()).slice(0, 160),
+          orderId: orderDocId,
+          discountAmount: authoritativeDiscount,
+          totalAmount: authoritativeTotal,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'coupons', verification.couponCode), {
+          usedCount: increment(1),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } else {
+        await setDoc(doc(db, 'orders', orderDocId), orderPayload);
+      }
+
       clearCart();
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCouponError(null);
       setConfirmedOrder({
         id: orderDocId,
         ...orderPayload,
       });
-      showToast('Payment verified and order confirmed.', 'success');
+      showToast(
+        verification.paymentMethod === 'coupon_free'
+          ? 'Free coupon order confirmed!'
+          : 'Payment verified and order confirmed.',
+        'success'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `orders/${orderDocId}`);
+      if (hasCoupon) {
+        showToast(
+          'This coupon code was already used or is no longer available.',
+          'error'
+        );
+      }
     }
+  };
+
+  const handleApplyCoupon = async () => {
+    const cleaned = couponInput.trim().toUpperCase();
+    if (!cleaned) {
+      setCouponError('Enter a coupon code first.');
+      return;
+    }
+    if (!user || !user.emailVerified) {
+      setCouponError('Please sign in with Google to apply a coupon code.');
+      showToast('Sign in first so we can verify your coupon eligibility.', 'info');
+      return;
+    }
+    if (cart.length === 0) {
+      setCouponError('Add at least one item to your bag first.');
+      return;
+    }
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const idToken = await user.getIdToken();
+      const resp = await fetch(`${API_BASE}/api/apply-coupon`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          couponCode: cleaned,
+          shippingMethod,
+          items: cart.map((c) => ({
+            productId: c.productId,
+            title: c.title,
+            qty: c.qty,
+          })),
+        }),
+      });
+      const data = await parseApiJson<
+        Partial<AppliedCoupon> & { valid?: boolean; error?: string }
+      >(resp);
+      if (!resp.ok || !data.valid || !data.code || !data.lockId) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || 'Coupon code could not be applied.');
+        return;
+      }
+      setAppliedCoupon({
+        code: data.code,
+        label: data.label || data.code,
+        kind: data.kind || 'promo_discount',
+        discountType: data.discountType || 'flat',
+        freeShipping: Boolean(data.freeShipping),
+        maxUses: Number(data.maxUses) || 1,
+        lockId: data.lockId,
+        productDiscountINR: Number(data.productDiscountINR) || 0,
+        shippingDiscountINR: Number(data.shippingDiscountINR) || 0,
+        discountAmountINR: Number(data.discountAmountINR) || 0,
+        totalINR: Number(data.totalINR) || 0,
+      });
+      setCouponInput(data.code);
+      setCouponError(null);
+      showToast(
+        Number(data.totalINR) === 0
+          ? `Coupon ${data.code} applied — your entire order & delivery are ₹0!`
+          : `Coupon ${data.code} applied — you save ${formatINR(Number(data.discountAmountINR) || 0)}!`,
+        'success'
+      );
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Unable to validate coupon.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponError(null);
   };
 
   const verifyPaymentWithBackend = async (payload: {
@@ -263,6 +450,7 @@ export function CartCheckoutPage() {
     razorpay_signature: string;
     mode: 'razorpay' | 'razorpay_test';
     shippingMethod: ShippingMethod;
+    couponCode?: string;
   }) => {
     if (!user) return;
     const idToken = await user.getIdToken();
@@ -279,6 +467,7 @@ export function CartCheckoutPage() {
           title: c.title,
           qty: c.qty,
         })),
+        ...(payload.couponCode ? { couponCode: payload.couponCode } : {}),
       }),
     });
     const data = await parseApiJson<{
@@ -292,6 +481,10 @@ export function CartCheckoutPage() {
       verifiedShippingINR?: number;
       verifiedShippingMethod?: ShippingMethod;
       verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
+      couponCode?: string;
+      discountAmountINR?: number;
+      shippingDiscountINR?: number;
+      lockId?: string;
     }>(resp);
 
     if (!resp.ok || !data.verified) {
@@ -308,6 +501,10 @@ export function CartCheckoutPage() {
       verifiedSubtotalINR: data.verifiedSubtotalINR,
       verifiedShippingINR: data.verifiedShippingINR,
       verifiedItems: data.verifiedItems,
+      couponCode: data.couponCode,
+      discountAmountINR: data.discountAmountINR,
+      shippingDiscountINR: data.shippingDiscountINR,
+      lockId: data.lockId,
     });
   };
 
@@ -350,9 +547,69 @@ export function CartCheckoutPage() {
     }
 
     const activeShippingMethod = shippingMethod;
+    const activeCouponCode = appliedCoupon?.code;
     setProcessing(true);
     try {
       const idToken = await user.getIdToken();
+
+      // 100% Free Coupon Order flow (₹0 items + ₹0 delivery) — skips Razorpay completely
+      if (isFreeCouponCheckout && activeCouponCode) {
+        const freeResp = await fetch(`${API_BASE}/api/redeem-free-order`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            couponCode: activeCouponCode,
+            shippingMethod: activeShippingMethod,
+            items: cart.map((c) => ({
+              productId: c.productId,
+              title: c.title,
+              qty: c.qty,
+            })),
+            ...(turnstileToken ? { turnstileToken } : {}),
+          }),
+        });
+        const freeData = await parseApiJson<{
+          authorized?: boolean;
+          error?: string;
+          orderId?: string;
+          paymentId?: string;
+          signature?: string;
+          couponCode?: string;
+          lockId?: string;
+          verifiedItems?: { productId: string; title: string; qty: number; price: number }[];
+          verifiedSubtotalINR?: number;
+          verifiedShippingINR?: number;
+          verifiedShippingMethod?: ShippingMethod;
+          verifiedShippingDiscountINR?: number;
+          verifiedDiscountAmountINR?: number;
+        }>(freeResp);
+
+        if (!freeResp.ok || !freeData.authorized || !freeData.orderId || !freeData.paymentId || !freeData.signature || !freeData.lockId || !freeData.couponCode) {
+          throw new Error(freeData.error || 'Unable to redeem this free coupon code.');
+        }
+
+        await persistVerifiedOrder({
+          razorpayOrderId: freeData.orderId,
+          razorpayPaymentId: freeData.paymentId,
+          razorpaySignature: freeData.signature,
+          paymentMethod: 'coupon_free',
+          shippingMethod: freeData.verifiedShippingMethod || activeShippingMethod,
+          verifiedAmountINR: 0,
+          verifiedSubtotalINR: freeData.verifiedSubtotalINR,
+          verifiedShippingINR: freeData.verifiedShippingINR,
+          verifiedItems: freeData.verifiedItems,
+          couponCode: freeData.couponCode,
+          discountAmountINR: freeData.verifiedDiscountAmountINR,
+          shippingDiscountINR: freeData.verifiedShippingDiscountINR,
+          lockId: freeData.lockId,
+        });
+        setProcessing(false);
+        return;
+      }
+
       const resp = await fetch(`${API_BASE}/api/create-order`, {
         method: 'POST',
         headers: {
@@ -367,6 +624,7 @@ export function CartCheckoutPage() {
             price: c.price,
           })),
           shippingMethod: activeShippingMethod,
+          ...(activeCouponCode ? { couponCode: activeCouponCode } : {}),
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
@@ -378,6 +636,9 @@ export function CartCheckoutPage() {
         amountINR?: number;
         shippingINR?: number;
         shippingMethod?: ShippingMethod;
+        couponCode?: string;
+        discountAmountINR?: number;
+        shippingDiscountINR?: number;
         keyId?: string | null;
         previewPaymentId?: string;
         previewSignature?: string;
@@ -389,6 +650,7 @@ export function CartCheckoutPage() {
       }
 
       const confirmedShippingMethod = orderResp.shippingMethod || activeShippingMethod;
+      const confirmedCouponCode = orderResp.couponCode || activeCouponCode;
 
       if (orderResp.mode === 'razorpay') {
         if (!orderResp.keyId) {
@@ -422,6 +684,7 @@ export function CartCheckoutPage() {
                 ...response,
                 mode: 'razorpay',
                 shippingMethod: confirmedShippingMethod,
+                couponCode: confirmedCouponCode,
               });
             } catch (err) {
               showToast(err instanceof Error ? err.message : 'Verification failed.', 'error');
@@ -445,9 +708,12 @@ export function CartCheckoutPage() {
         orderId: orderResp.orderId,
         previewPaymentId: orderResp.previewPaymentId || '',
         previewSignature: orderResp.previewSignature || '',
-        amountINR: orderResp.amountINR || totalAmount,
+        amountINR: orderResp.amountINR ?? payableTotal,
         shippingMethod: confirmedShippingMethod,
         shippingINR: orderResp.shippingINR ?? SHIPPING_RATES_INR[confirmedShippingMethod],
+        couponCode: confirmedCouponCode,
+        discountAmountINR: orderResp.discountAmountINR,
+        shippingDiscountINR: orderResp.shippingDiscountINR,
       });
       setProcessing(false);
     } catch (err) {
@@ -476,8 +742,9 @@ export function CartCheckoutPage() {
           </div>
 
           <p className="text-sm text-[#5C574F] leading-relaxed">
-            Your payment has been cryptographically verified and your edition is now queued at our
-            Muzaffarnagar, Uttar Pradesh atelier for inspection and cushioned packing.
+            {confirmedOrder.paymentMethod === 'coupon_free'
+              ? `Your single-use coupon code (${confirmedOrder.couponCode}) has been verified and locked. No payment was charged, and your edition is now queued at our Muzaffarnagar, Uttar Pradesh atelier for cushioned packing.`
+              : 'Your payment has been cryptographically verified and your edition is now queued at our Muzaffarnagar, Uttar Pradesh atelier for inspection and cushioned packing.'}
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 border-y border-black/8 text-xs">
@@ -488,15 +755,23 @@ export function CartCheckoutPage() {
               </span>
             </div>
             <div>
-              <span className="text-[#6B655C] block mb-1">Razorpay Payment ID</span>
+              <span className="text-[#6B655C] block mb-1">
+                {confirmedOrder.paymentMethod === 'coupon_free'
+                  ? 'Coupon Reference'
+                  : 'Razorpay Payment ID'}
+              </span>
               <span className="font-semibold text-[#1C1A17] tabular-nums">
-                {confirmedOrder.razorpayPaymentId}
+                {confirmedOrder.paymentMethod === 'coupon_free'
+                  ? confirmedOrder.couponCode || confirmedOrder.razorpayPaymentId
+                  : confirmedOrder.razorpayPaymentId}
               </span>
             </div>
             <div>
               <span className="text-[#6B655C] block mb-1">Total Paid</span>
-              <span className="font-semibold text-[#1C1A17] tabular-nums">
-                {formatINR(confirmedOrder.totalAmount)}
+              <span className="font-semibold text-[#0D261F] tabular-nums">
+                {confirmedOrder.totalAmount === 0
+                  ? '₹0 (100% Free)'
+                  : formatINR(confirmedOrder.totalAmount)}
               </span>
             </div>
           </div>
@@ -524,6 +799,17 @@ export function CartCheckoutPage() {
                 {formatINR(confirmedOrder.shippingCost ?? 0)}
               </span>
             </div>
+            {confirmedOrder.couponCode && (confirmedOrder.discountAmount ?? 0) > 0 && (
+              <div className="flex justify-between items-center gap-4 text-xs text-[#0D261F] font-medium">
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[#C5A059]" />
+                  <span>Coupon ({confirmedOrder.couponCode})</span>
+                </span>
+                <span className="tabular-nums">
+                  −{formatINR(confirmedOrder.discountAmount ?? 0)}
+                </span>
+              </div>
+            )}
           </div>
 
           {confirmedOrder.shippingMethod === 'india_post' && (
@@ -549,7 +835,7 @@ export function CartCheckoutPage() {
               <span>Print Receipt</span>
             </button>
             <a
-              href={`mailto:vrindart7@gmail.com?subject=${encodeURIComponent(
+              href={`mailto:support@vrindart.in?subject=${encodeURIComponent(
                 `Vrindart Order #${confirmedOrder.id.slice(-8).toUpperCase()}`
               )}`}
               className="inline-flex items-center gap-2 px-5 py-3 border border-black/15 text-sm font-medium text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
@@ -818,14 +1104,24 @@ export function CartCheckoutPage() {
 
               <div className="flex items-center gap-2 text-xs text-[#5C574F]">
                 <Lock className="w-3.5 h-3.5 text-[#C5A059]" />
-                <span>Razorpay 256-bit encrypted signature verification</span>
+                <span>
+                  {isFreeCouponCheckout
+                    ? '100% covered by single-use coupon — no payment required'
+                    : 'Razorpay 256-bit encrypted signature verification'}
+                </span>
               </div>
               <button
                 type="submit"
                 disabled={processing || !user || (turnstileEnabled && !turnstileToken)}
                 className="px-7 py-3.5 bg-[#0D261F] text-[#FAF7F2] text-sm font-medium hover:bg-[#163B30] disabled:bg-black/30 transition-colors whitespace-nowrap shrink-0 tabular-nums"
               >
-                {processing ? 'Preparing Payment...' : `Pay ${formatINR(totalAmount)}`}
+                {processing
+                  ? isFreeCouponCheckout
+                    ? 'Claiming Free Order...'
+                    : 'Preparing Payment...'
+                  : isFreeCouponCheckout
+                  ? 'Claim Free Order (₹0)'
+                  : `Pay ${formatINR(payableTotal)}`}
               </button>
             </div>
           </form>
@@ -896,6 +1192,60 @@ export function CartCheckoutPage() {
               })}
             </ul>
 
+            {/* Coupon Code Box */}
+            <div className="pt-4 border-t border-black/8 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#47423B]">
+                <Tag className="w-3.5 h-3.5 text-[#C5A059]" />
+                <span>Have a Coupon Code?</span>
+              </div>
+              {appliedCoupon ? (
+                <div className="p-3 bg-[#F2ECE1] border border-[#0D261F]/25 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#0D261F] tabular-nums truncate">
+                      {appliedCoupon.code} Applied
+                    </p>
+                    <p className="text-[11px] text-[#5C574F] truncate">
+                      {appliedCoupon.label}
+                      {isFreeCouponCheckout ? ' · Free Item & Delivery' : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRemoveCoupon}
+                    className="text-xs font-medium text-[#8C2F2F] hover:underline shrink-0"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => {
+                      setCouponInput(e.target.value.toUpperCase());
+                      if (couponError) setCouponError(null);
+                    }}
+                    placeholder="ENTER CODE"
+                    maxLength={40}
+                    aria-label="Coupon code"
+                    className="flex-1 min-w-0 px-3 py-2 bg-[#FAF7F2] border border-black/14 text-xs uppercase tracking-wider tabular-nums focus:outline-none focus:border-[#0D261F]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    disabled={couponLoading || !couponInput.trim()}
+                    className="px-4 py-2 bg-[#0D261F] text-[#FAF7F2] text-xs font-medium hover:bg-[#163B30] disabled:bg-black/25 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {couponLoading ? 'Checking...' : 'Apply'}
+                  </button>
+                </div>
+              )}
+              {couponError && (
+                <p className="text-[11px] text-[#8C2F2F]">{couponError}</p>
+              )}
+            </div>
+
             <div className="pt-4 border-t border-black/8 space-y-2.5 text-sm">
               <div className="flex justify-between text-[#5C574F]">
                 <span>Product Subtotal</span>
@@ -904,12 +1254,22 @@ export function CartCheckoutPage() {
               <div className="flex justify-between text-[#5C574F]">
                 <span>{getShippingMethodLabel(shippingMethod)}</span>
                 <span className="tabular-nums text-[#1C1A17] font-medium">
-                  {formatINR(shippingCost)}
+                  {shippingDiscount >= shippingCost && shippingCost > 0
+                    ? '₹0 (Free)'
+                    : formatINR(shippingCost)}
                 </span>
               </div>
+              {appliedCoupon && discountAmount > 0 && (
+                <div className="flex justify-between text-[#0D261F] font-medium">
+                  <span>Coupon Discount ({appliedCoupon.code})</span>
+                  <span className="tabular-nums">−{formatINR(discountAmount)}</span>
+                </div>
+              )}
               <div className="pt-3 border-t border-black/8 flex justify-between text-base font-semibold text-[#1C1A17]">
                 <span>Total Payable (INR)</span>
-                <span className="tabular-nums">{formatINR(totalAmount)}</span>
+                <span className="tabular-nums text-[#0D261F]">
+                  {payableTotal === 0 ? '₹0 (Free)' : formatINR(payableTotal)}
+                </span>
               </div>
             </div>
 
@@ -984,6 +1344,7 @@ export function CartCheckoutPage() {
                       razorpay_signature: modal.previewSignature,
                       mode: 'razorpay_test',
                       shippingMethod: modal.shippingMethod,
+                      couponCode: modal.couponCode,
                     });
                   } catch (err) {
                     showToast(

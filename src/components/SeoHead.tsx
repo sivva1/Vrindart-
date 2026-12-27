@@ -61,7 +61,7 @@ export const VRINDART_FAQ_ITEMS: FaqEntry[] = [
     category: 'Returns & Payments',
     question: 'What is Vrindart’s damage refund and replacement policy?',
     answer:
-      'Refund or free replacement for transit damage is valid ONLY with a continuous, uncut 360-degree unboxing video filmed clearly from the sealed parcel (showing the shipping label and all 6 sides) emailed within 48 hours of delivery to vrindart7@gmail.com.',
+      'Refund or free replacement for transit damage is valid ONLY with a continuous, uncut 360-degree unboxing video filmed clearly from the sealed parcel (showing the shipping label and all 6 sides) emailed within 48 hours of delivery to support@vrindart.in.',
   },
   {
     category: 'Returns & Payments',
@@ -188,7 +188,7 @@ export function SeoHead() {
         height: 512,
       },
       image: defaultImageUrl,
-      email: 'vrindart7@gmail.com',
+      email: 'support@vrindart.in',
       priceRange: '₹549 – ₹42,000',
       description:
         'Handcrafted pure white cement idols, Ganesh-Lakshmi sets, cement elephant decor, sacred brass, and Pichwai spiritual art made in Muzaffarnagar, Uttar Pradesh.',

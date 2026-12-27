@@ -128,9 +128,12 @@ export interface OrderRecord {
   subtotalAmount?: number;
   shippingMethod?: ShippingMethod;
   shippingCost?: number;
+  couponCode?: string;
+  discountAmount?: number;
+  shippingDiscount?: number;
   totalAmount: number;
   currency: 'INR';
-  paymentMethod: 'razorpay' | 'razorpay_test';
+  paymentMethod: 'razorpay' | 'razorpay_test' | 'coupon_free';
   paymentStatus: 'verified' | 'pending_verification';
   orderStatus: OrderStatus;
   razorpayOrderId: string;
@@ -138,6 +141,40 @@ export interface OrderRecord {
   razorpaySignature?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type CouponKind = 'first_customer_free' | 'creator_free' | 'promo_discount';
+
+export type CouponDiscountType = 'free_all' | 'percent' | 'flat';
+
+export interface CouponRecord {
+  code: string;
+  label: string;
+  kind: CouponKind;
+  discountType: CouponDiscountType;
+  discountValue: number; // percent (1..100), flat INR, or 100 for free_all
+  freeShipping: boolean;
+  minSubtotalINR: number;
+  maxUses: number; // 1 = strictly single-use globally across all users
+  usedCount: number;
+  active: boolean;
+  allowedEmails?: string[];
+  expiresAt?: unknown | null;
+  note?: string;
+  createdByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CouponLockRecord {
+  id: string;
+  couponCode: string;
+  userId: string;
+  userEmail: string;
+  orderId: string;
+  discountAmount: number;
+  totalAmount: number;
+  createdAt?: unknown;
 }
 
 export interface ProductReview {
